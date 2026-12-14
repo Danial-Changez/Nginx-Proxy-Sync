@@ -1,6 +1,9 @@
 """Reconcile decisions of SyncEngine against a faked NPM client."""
 
+import json
+import logging
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -8,7 +11,12 @@ import requests
 from nginx_proxy_sync import sync
 from nginx_proxy_sync.clients import NPMClient
 from nginx_proxy_sync.config import MANAGED_MARKER
-from nginx_proxy_sync.discovery import DiscoverySource
+from nginx_proxy_sync.discovery import (
+    DiscoverySource,
+    DockerDiscovery,
+    TrueNASDiscovery,
+)
+from nginx_proxy_sync.discovery import truenas as truenas_discovery
 from nginx_proxy_sync.models import ProxyTarget
 from nginx_proxy_sync.sync import SyncEngine
 
@@ -272,5 +280,86 @@ def test_unusable_snippet_skips_the_host(auth_dir, monkeypatch, auth):
     npm = FakeNPM([npm_host(7, OTHER.host)])
 
     engine(npm, replace(APP, auth=auth), replace(OTHER, auth=auth)).sync()
+
+    assert npm.writes == []
+
+
+def hosts_file(tmp_path, monkeypatch, content):
+    """Point HOSTS_FILE at a file holding `content` (a str is written as is)."""
+    path = tmp_path / "hosts.json"
+    path.write_text(content if isinstance(content, str) else json.dumps(content))
+    monkeypatch.setattr(sync, "HOSTS_FILE", str(path))
+
+
+def test_static_host_overrides_discovered_and_warns_once_per_sync(
+    tmp_path, monkeypatch, caplog
+):
+    entry = {"host": APP.host, "forward_host": "192.0.2.10", "port": 8080}
+    hosts_file(tmp_path, monkeypatch, [entry])
+    npm = FakeNPM()
+    eng = SyncEngine(npm, [StaticSource(APP), StaticSource(APP, OTHER)])
+
+    eng.sync()
+    eng.sync()
+
+    assert npm.writes == [
+        ("create", "app.example.test", "192.0.2.10", "8080", "http"),
+        ("create", "other.example.test", "10.0.0.6", "3000", "http"),
+    ]
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert [r.getMessage() for r in warnings] == [
+        "Static host app.example.test overrides a discovered target"
+    ] * 2
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, "[{", [{"host": APP.host, "forward_host": "192.0.2.10", "port": 0}]],
+    ids=["missing", "invalid-json", "invalid-entry"],
+)
+def test_unusable_hosts_file_changes_nothing(tmp_path, monkeypatch, caplog, content):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    if content is None:
+        monkeypatch.setattr(sync, "HOSTS_FILE", str(tmp_path / "missing.json"))
+    else:
+        hosts_file(tmp_path, monkeypatch, content)
+    npm = FakeNPM(
+        [npm_host(1, "gone.example.test"), npm_host(2, APP.host, forward_host="x")]
+    )
+    pihole = RecordingPihole()
+
+    engine(npm, APP, pihole=pihole).sync()
+
+    assert npm.writes == []
+    assert pihole.synced is None
+    assert any(
+        r.levelno == logging.ERROR and "Skipping sync" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def refuse(*args, **kwargs):
+    raise ConnectionError("unreachable")
+
+
+def unreachable_docker(monkeypatch):
+    return DockerDiscovery(SimpleNamespace(containers=SimpleNamespace(list=refuse)))
+
+
+def unreachable_truenas(monkeypatch):
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_URL", "https://nas.example.test")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_API_KEY", "unused")
+    monkeypatch.setattr(truenas_discovery, "create_connection", refuse)
+    return TrueNASDiscovery()
+
+
+@pytest.mark.parametrize(
+    "make_source", [unreachable_docker, unreachable_truenas], ids=["docker", "truenas"]
+)
+def test_unreachable_discovery_never_deletes(monkeypatch, make_source):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM([npm_host(1, "gone.example.test")])
+
+    SyncEngine(npm, [make_source(monkeypatch)]).sync()
 
     assert npm.writes == []
