@@ -19,6 +19,8 @@ The one exception is `python -m nginx_proxy_sync --backup-and-purge`, which back
 
 When `PIHOLE_URL` and `PIHOLE_PASSWORD` are set, each sync also gives every discovered domain and every NPM proxy-host domain (managed or not) a Pi-hole v6 local DNS record pointing at `NPM_IP`, and removes records pointing at `NPM_IP` whose domain is no longer in that set. Records for other domains that point elsewhere are not touched.
 
+After adding records, it flushes Pi-hole's DNS cache by running `pihole reloaddns` in the container named `pihole` through the Docker socket. Otherwise a name looked up before its record existed can stay cached as missing. If Pi-hole is not a container on the same Docker host, the flush fails and is logged, and the records are still added.
+
 ## Docker labels
 
 | Label | Default | Description |

@@ -21,6 +21,7 @@ def client_with_records(monkeypatch, records):
         return SimpleNamespace(json=lambda: {"config": {"dns": {"hosts": records}}})
 
     monkeypatch.setattr(client, "_request", fake_request)
+    monkeypatch.setattr(client, "flush_cache", lambda: writes.append(("FLUSH", "")))
     return client, writes
 
 
@@ -39,6 +40,7 @@ def test_sync_domains_adds_repoints_and_removes_stale(monkeypatch):
     assert sorted(writes) == [
         ("DELETE", "10.0.0.2 stale.example.test"),
         ("DELETE", "10.0.0.9 moved.example.test"),
+        ("FLUSH", ""),
         ("PUT", "10.0.0.2 moved.example.test"),
         ("PUT", "10.0.0.2 new.example.test"),
     ]
@@ -49,4 +51,15 @@ def test_sync_domains_keeps_records_that_point_elsewhere(monkeypatch):
 
     client.sync_domains({"app.example.test"})
 
-    assert writes == [("PUT", "10.0.0.2 app.example.test")]
+    assert writes == [("PUT", "10.0.0.2 app.example.test"), ("FLUSH", "")]
+
+
+def test_sync_domains_flushes_only_after_adding(monkeypatch):
+    client, writes = client_with_records(
+        monkeypatch,
+        ["10.0.0.2 kept.example.test", "10.0.0.2 stale.example.test"],
+    )
+
+    client.sync_domains({"kept.example.test"})
+
+    assert writes == [("DELETE", "10.0.0.2 stale.example.test")]

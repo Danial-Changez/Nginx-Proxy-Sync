@@ -3,6 +3,7 @@
 import logging
 from urllib.parse import quote
 
+import docker
 import requests
 
 from nginx_proxy_sync.config import NPM_IP, PIHOLE_PASSWORD, PIHOLE_URL
@@ -69,6 +70,14 @@ class PiholeClient:
         except requests.HTTPError:
             log.debug("Pi-hole DNS entry not found for removal: %s", domain)
 
+    def flush_cache(self):
+        """Flush the DNS cache of the Pi-hole container without restarting it."""
+        container = docker.from_env().containers.get("pihole")
+        exit_code, output = container.exec_run(["pihole", "reloaddns"])
+        if exit_code:
+            raise RuntimeError(f"pihole reloaddns exited {exit_code}: {output!r}")
+        log.info("Pi-hole DNS cache flushed")
+
     def sync_domains(self, desired_domains):
         """Ensure all desired domains have local DNS entries.
 
@@ -84,18 +93,26 @@ class PiholeClient:
             log.error("Failed to fetch Pi-hole DNS entries: %s", e)
             return
 
+        added = False
         for domain in desired_domains:
             if domain not in existing:
                 try:
                     self.add_host(domain)
+                    added = True
                 except Exception as e:
                     log.error("Failed to add Pi-hole DNS for %s: %s", domain, e)
             elif existing[domain] != NPM_IP:
                 try:
                     self.remove_host(domain, existing[domain])
                     self.add_host(domain)
+                    added = True
                 except Exception as e:
                     log.error("Failed to fix Pi-hole DNS for %s: %s", domain, e)
+        if added:
+            try:
+                self.flush_cache()
+            except Exception as e:
+                log.error("Failed to flush Pi-hole DNS cache: %s", e)
 
         for domain, ip in existing.items():
             if domain not in desired_domains and ip == NPM_IP:
