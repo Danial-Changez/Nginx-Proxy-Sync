@@ -16,6 +16,7 @@ from nginx_proxy_sync.discovery import (
     DockerDiscovery,
     TrueNASDiscovery,
 )
+from nginx_proxy_sync.discovery import docker as docker_discovery
 from nginx_proxy_sync.discovery import truenas as truenas_discovery
 from nginx_proxy_sync.models import ProxyTarget
 from nginx_proxy_sync.sync import SyncEngine
@@ -528,5 +529,68 @@ def test_host_names_match_whatever_their_case(monkeypatch, label, stored):
     npm = FakeNPM([npm_host(7, stored)])
 
     SyncEngine(npm, [DockerDiscovery(client)]).sync()
+
+    assert npm.writes == []
+
+
+INVALID_NAMES = ["*.example.test", "bücher.example.test", "app-.example.test"]
+
+
+def test_an_invalid_discovered_name_blocks_deletion(monkeypatch, caplog):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM([npm_host(i, name) for i, name in enumerate(INVALID_NAMES, 1)])
+    invalid = [replace(APP, host=name) for name in INVALID_NAMES]
+
+    engine(npm, APP, *invalid).sync()
+
+    assert npm.writes == [("create", "app.example.test", "10.0.0.5", "8080", "http")]
+    for name in INVALID_NAMES:
+        assert repr(name) in caplog.text
+
+
+def truenas_with_apps(monkeypatch, *names):
+    """Point TrueNAS discovery at a fake that reports the given running apps."""
+    ports = [
+        {"protocol": "tcp", "host_ports": [{"host_ip": "0.0.0.0", "host_port": 1}]}
+    ]
+    apps = [
+        {"name": name, "state": "RUNNING", "active_workloads": {"used_ports": ports}}
+        for name in names
+    ]
+    replies = iter([True, apps])
+
+    class Socket:
+        def send(self, data):
+            self.reply = {"id": json.loads(data)["id"], "result": next(replies)}
+
+        def recv(self):
+            return json.dumps(self.reply)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_URL", "https://nas.example.test")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_API_KEY", "unused")
+    monkeypatch.setattr(
+        truenas_discovery, "create_connection", lambda url, **kwargs: Socket()
+    )
+    return TrueNASDiscovery()
+
+
+@pytest.mark.parametrize("npm_domain", ["", "bad domain", "-bad.example.test"])
+def test_an_unusable_npm_domain_deletes_nothing(monkeypatch, npm_domain):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    monkeypatch.setattr(docker_discovery, "NPM_DOMAIN", npm_domain)
+    monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", npm_domain)
+    labels = {"npm.enable": "true", "npm.port": "80", "npm.forward_host": "10.0.0.5"}
+    whoami = SimpleNamespace(name="whoami", labels=labels, attrs={})
+    docker = DockerDiscovery(
+        SimpleNamespace(containers=SimpleNamespace(list=lambda: [whoami]))
+    )
+    npm = FakeNPM(
+        [npm_host(1, "whoami.example.test"), npm_host(2, "sonarr.example.test")]
+    )
+
+    SyncEngine(npm, [docker, truenas_with_apps(monkeypatch, "sonarr")]).sync()
 
     assert npm.writes == []

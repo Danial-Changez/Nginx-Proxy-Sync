@@ -8,11 +8,11 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
 2. It runs a full sync, then repeats it every `NPM_SYNC_INTERVAL` seconds:
    - a discovered service whose domain has no proxy host gets one;
    - a managed host whose forward host, port, scheme or [auth snippet](#auth-snippets) no longer matches its service is updated;
-   - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted. If any source fails to answer, nothing is deleted that cycle, since its services are unknown rather than gone.
+   - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted. If any source fails to answer or reports an invalid domain name, nothing is deleted that cycle, since its services are unknown rather than gone.
    - if the [static hosts file](#static-hosts-file) is unusable, the sync changes nothing at all.
 3. Between syncs it follows Docker events. When a labelled container starts, stops or dies, it waits 2 seconds and runs a full sync early, so a burst of events (a stop followed by a die, a restart) leads to one sync. Every sync runs on the same thread, so two never overlap. A stopped container's host is only deleted by that sync, and only with `NPM_DELETE_ORPHANS=true`.
 
-Domain names from every source are lowercased and must be valid host names: labels of `a-z`, `0-9`, `-` and `_` separated by dots, with no wildcard. A container or TrueNAS app with an invalid name is skipped and logged; in the hosts file it makes the file invalid. Existing proxy hosts are matched without regard to case.
+Domain names from every source are lowercased and must be valid host names: labels of `a-z`, `0-9`, `-` and `_` separated by dots. Wildcard domains such as `*.example.com` are rejected, as are names with other characters. A container or TrueNAS app with an invalid name is skipped with an error naming it, and nothing is deleted that cycle, as when a source fails, so an existing host with that name is kept. In the hosts file an invalid name makes the whole file invalid. Existing proxy hosts are matched without regard to case.
 
 Hosts created by this tool carry the marker `# managed-by:nginx-proxy-sync` in NPM's advanced-config field. Syncing only updates or deletes hosts that carry it, so a host you created by hand is left alone even if a discovered service uses the same domain.
 
@@ -69,7 +69,7 @@ Set `NPM_HOSTS_FILE` to the path of a JSON file to proxy services that are neith
 | `auth` | no | Name of an [auth snippet](#auth-snippets) |
 
 - A domain in the file that Docker or TrueNAS also discovers uses the file's entry, and every sync logs a warning naming it. If the discovered target had an auth snippet and the entry has none, the warning says the snippet is dropped. To move an app, add it to the file first, then remove it from where it was discovered.
-- If the file is missing, unreadable or invalid (not a JSON array, a missing or unknown field, a wrong type, a bad port or scheme, a domain listed twice), the sync logs an error and changes nothing that cycle: no proxy host is created, updated or deleted and Pi-hole is left alone, whatever `NPM_DELETE_ORPHANS` is set to. A failing Docker or TrueNAS source only stops deletions, but a broken file stops everything, because without its overrides a sync would push the discovered targets back onto the overridden hosts.
+- If the file is missing, unreadable or invalid (not a JSON array, a missing or unknown field, a wrong type, an invalid or wildcard host name, a bad port or scheme, a domain listed twice), the sync logs an error and changes nothing that cycle: no proxy host is created, updated or deleted and Pi-hole is left alone, whatever `NPM_DELETE_ORPHANS` is set to. A failing Docker or TrueNAS source only stops deletions, but a broken file stops everything, because without its overrides a sync would push the discovered targets back onto the overridden hosts.
 - Mount the folder that holds the file rather than the file itself. Editors that save by replacing the file leave a single-file mount showing the old copy.
 
 ## Configuration

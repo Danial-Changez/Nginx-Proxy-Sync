@@ -4,7 +4,7 @@ import logging
 
 from nginx_proxy_sync.config import DEFAULT_SCHEME, NPM_DOMAIN, NPM_NETWORK
 from nginx_proxy_sync.discovery.base import DiscoverySource
-from nginx_proxy_sync.models import ProxyTarget, parse_host
+from nginx_proxy_sync.models import ProxyTarget
 
 log = logging.getLogger("nginx-proxy-sync")
 
@@ -44,13 +44,7 @@ class DockerDiscovery(DiscoverySource):
         if labels.get("npm.enable", "").lower() != "true":
             return None
 
-        try:
-            host = parse_host(
-                labels.get("npm.host") or f"{container.name}.{NPM_DOMAIN}"
-            )
-        except ValueError as e:
-            log.error("Container %s: %s, skipping", container.name, e)
-            return None
+        host = labels.get("npm.host") or f"{container.name}.{NPM_DOMAIN}"
         port = labels.get("npm.port") or self._detect_port(container)
         if not port:
             log.warning(

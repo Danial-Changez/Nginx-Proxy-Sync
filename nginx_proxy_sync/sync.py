@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+from dataclasses import replace
 
 import requests
 
@@ -14,7 +15,7 @@ from nginx_proxy_sync.config import (
     MANAGED_MARKER,
 )
 from nginx_proxy_sync.discovery.base import DiscoverySource
-from nginx_proxy_sync.models import ProxyTarget
+from nginx_proxy_sync.models import ProxyTarget, parse_host
 from nginx_proxy_sync.static_hosts import load_static_hosts
 
 log = logging.getLogger("nginx-proxy-sync")
@@ -42,11 +43,12 @@ class SyncEngine:
     def build_desired_state(self) -> tuple[dict[str, ProxyTarget], bool]:
         """Merge all discovery sources into a single desired state dict.
 
-        Returns (desired, complete). A source that fails leaves the state
-        incomplete: its services are unknown, not gone, so the caller must not
-        delete anything based on it. Entries in HOSTS_FILE replace discovered
-        targets for the same domain. An unusable HOSTS_FILE raises OSError or
-        ValueError.
+        Returns (desired, complete). Discovered names are lowercased. A source
+        that fails, or reports a name that is not a valid host name, leaves the
+        state incomplete: its services are unknown, not gone, so the caller must
+        not delete anything based on it. Entries in HOSTS_FILE replace
+        discovered targets for the same domain. An unusable HOSTS_FILE raises
+        OSError or ValueError.
         """
         static = load_static_hosts(HOSTS_FILE) if HOSTS_FILE else []
         desired = {}
@@ -59,7 +61,17 @@ class SyncEngine:
                 complete = False
                 continue
             for target in targets:
-                desired[target.host] = target
+                try:
+                    host = parse_host(target.host)
+                except ValueError as e:
+                    log.error(
+                        "%s reported %s, so nothing is deleted this cycle",
+                        type(source).__name__,
+                        e,
+                    )
+                    complete = False
+                    continue
+                desired[host] = replace(target, host=host)
         for target in static:
             found = desired.get(target.host)
             if found and found.auth and not target.auth:

@@ -16,7 +16,7 @@ from nginx_proxy_sync.config import (
     TRUENAS_URL,
 )
 from nginx_proxy_sync.discovery.base import DiscoverySource
-from nginx_proxy_sync.models import ProxyTarget, parse_host
+from nginx_proxy_sync.models import ProxyTarget
 
 log = logging.getLogger("nginx-proxy-sync")
 
@@ -42,15 +42,10 @@ class TrueNASDiscovery(DiscoverySource):
             port = self._find_web_port(app)
             if not port:
                 continue
-            try:
-                host = parse_host(f"{name}.{NPM_DOMAIN}")
-            except ValueError as e:
-                log.error("TrueNAS app %s: %s, skipping", name, e)
-                continue
 
             results.append(
                 ProxyTarget(
-                    host=host,
+                    host=f"{name}.{NPM_DOMAIN}",
                     port=str(port),
                     forward_host=truenas_ip,
                     scheme=DEFAULT_SCHEME,
