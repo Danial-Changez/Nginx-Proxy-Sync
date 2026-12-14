@@ -42,7 +42,10 @@ An auth snippet is a file of NPM advanced config, such as forward-auth directive
 - Save each snippet as `<name>.conf` in `NPM_AUTH_DIR`, for example by mounting a folder there. Names use only `a-z`, `0-9` and `-`.
 - Docker containers pick one with the `npm.auth` label. TrueNAS apps pick one through `NPM_TRUENAS_AUTH`.
 - Snippets are read on every sync, so adding, changing or removing one updates its hosts on the next sync.
-- A host whose snippet is missing, empty or badly named is skipped and logged: it is not created, and an existing host keeps its current config. A protected app never goes live unprotected.
+- A host whose snippet is missing, empty or badly named is never served without it, and each sync logs an error naming the host and the snippet:
+  - a new host is not created;
+  - an existing managed host is locked: its advanced config becomes the marker, the line `# locked-by:nginx-proxy-sync: its auth snippet is unusable` and `return 503;`, and the host is disabled, so NPM's list shows it as disabled.
+  - Once the snippet is usable again, the next sync writes it into the host and enables it. A managed host disabled by hand, without the lock line, stays disabled.
 
 ## Static hosts file
 

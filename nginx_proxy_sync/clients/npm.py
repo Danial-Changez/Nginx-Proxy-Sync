@@ -148,6 +148,16 @@ class NPMClient:
         )
         return resp.json()
 
+    def set_enabled(self, host_id, domain, enabled):
+        action = "enable" if enabled else "disable"
+        resp = requests.post(
+            f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}/{action}",
+            headers=self._headers(),
+            timeout=10,
+        )
+        resp.raise_for_status()
+        log.info("%sd proxy host: %s (id=%s)", action.capitalize(), domain, host_id)
+
     def delete_host(self, host_id, domain):
         resp = requests.delete(
             f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}",

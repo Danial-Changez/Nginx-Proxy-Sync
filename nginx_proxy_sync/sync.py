@@ -20,6 +20,8 @@ from nginx_proxy_sync.static_hosts import load_static_hosts
 log = logging.getLogger("nginx-proxy-sync")
 
 AUTH_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+LOCK_LINE = "# locked-by:nginx-proxy-sync: its auth snippet is unusable"
+LOCKED_CONFIG = f"{MANAGED_MARKER}\n{LOCK_LINE}\nreturn 503;"
 
 
 class SyncEngine:
@@ -27,6 +29,15 @@ class SyncEngine:
         self.npm = npm
         self.sources = sources
         self.pihole = pihole
+
+    def _write(self, action, domain, call, *args):
+        """Make one NPM write, logging an HTTP error. Returns whether it worked."""
+        try:
+            call(*args)
+        except requests.HTTPError as e:
+            log.error("Failed to %s %s: %s", action, domain, e)
+            return False
+        return True
 
     def build_desired_state(self) -> tuple[dict[str, ProxyTarget], bool]:
         """Merge all discovery sources into a single desired state dict.
@@ -72,48 +83,54 @@ class SyncEngine:
         created = updated = deleted = 0
 
         for domain, target in desired.items():
+            ex = existing_by_domain.get(domain)
+            if ex is not None and not _is_managed(ex):
+                log.warning(
+                    "Skipping %s: an unmanaged proxy host already uses this domain",
+                    domain,
+                )
+                continue
             try:
                 advanced = _advanced_config(target)
             except (OSError, ValueError) as e:
                 log.error(
-                    "Skipping %s: auth snippet %r is unusable: %s",
+                    "Keeping %s offline: auth snippet %r is unusable: %s",
                     domain,
                     target.auth,
                     e,
                 )
-                continue
-            if domain in existing_by_domain:
-                ex = existing_by_domain[domain]
-                if not _is_managed(ex):
-                    log.warning(
-                        "Skipping %s: an unmanaged proxy host already uses this domain",
-                        domain,
-                    )
-                elif _needs_update(ex, target, advanced):
-                    try:
-                        self.npm.update_host(
-                            ex["id"],
-                            domain,
-                            target.forward_host,
-                            target.port,
-                            target.scheme,
-                            advanced,
-                        )
-                        updated += 1
-                    except requests.HTTPError as e:
-                        log.error("Failed to update %s: %s", domain, e)
-            else:
-                try:
-                    self.npm.create_host(
-                        domain,
-                        target.forward_host,
-                        target.port,
-                        target.scheme,
-                        advanced,
-                    )
+                advanced = LOCKED_CONFIG
+            locked = advanced == LOCKED_CONFIG
+            forward = (target.forward_host, target.port, target.scheme)
+
+            if ex is None:
+                if not locked and self._write(
+                    "create", domain, self.npm.create_host, domain, *forward, advanced
+                ):
                     created += 1
-                except requests.HTTPError as e:
-                    log.error("Failed to create %s: %s", domain, e)
+                continue
+
+            current = True
+            if _needs_update(ex, target, advanced):
+                current = self._write(
+                    "update",
+                    domain,
+                    self.npm.update_host,
+                    ex["id"],
+                    domain,
+                    *forward,
+                    advanced,
+                )
+                updated += current
+            enabled = ex.get("enabled", True)
+            if locked and enabled:
+                self._write(
+                    "disable", domain, self.npm.set_enabled, ex["id"], domain, False
+                )
+            elif not locked and current and not enabled and _is_locked(ex):
+                self._write(
+                    "enable", domain, self.npm.set_enabled, ex["id"], domain, True
+                )
 
         if DELETE_ORPHANS and not complete:
             log.warning("Skipping orphan deletion: discovery incomplete this cycle")
@@ -146,6 +163,10 @@ class SyncEngine:
 
 def _is_managed(host):
     return MANAGED_MARKER in (host.get("advanced_config") or "")
+
+
+def _is_locked(host):
+    return LOCK_LINE in (host.get("advanced_config") or "")
 
 
 def _advanced_config(target: ProxyTarget):

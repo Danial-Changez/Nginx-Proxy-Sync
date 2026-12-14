@@ -2,7 +2,6 @@
 
 import json
 import logging
-import pathlib
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -48,7 +47,7 @@ class FakeNPM(NPMClient):
         payload = self._base_payload(
             domain, forward_host, forward_port, scheme, advanced
         )
-        self.hosts.append({"id": 100 + len(self.hosts), **payload})
+        self.hosts.append({"id": 100 + len(self.hosts), "enabled": True, **payload})
         self.writes.append(("create", domain, forward_host, forward_port, scheme))
 
     def update_host(
@@ -64,12 +63,19 @@ class FakeNPM(NPMClient):
             domain, forward_host, forward_port, scheme, advanced
         )
         self.hosts = [
-            {"id": host_id, **payload} if host["id"] == host_id else host
+            {**host, **payload} if host["id"] == host_id else host
             for host in self.hosts
         ]
         self.writes.append(
             ("update", host_id, domain, forward_host, forward_port, scheme)
         )
+
+    def set_enabled(self, host_id, domain, enabled):
+        self.hosts = [
+            {**host, "enabled": enabled} if host["id"] == host_id else host
+            for host in self.hosts
+        ]
+        self.writes.append(("enable" if enabled else "disable", host_id, domain))
 
     def delete_host(self, host_id, domain):
         self.hosts = [host for host in self.hosts if host["id"] != host_id]
@@ -106,6 +112,7 @@ def npm_host(host_id, domain, advanced_config=MANAGED_MARKER, **overrides):
         "forward_port": 8080,
         "forward_scheme": "http",
         "advanced_config": advanced_config,
+        "enabled": True,
         **overrides,
     }
 
@@ -126,6 +133,7 @@ def auth_dir(tmp_path, monkeypatch):
     (tmp_path / "auth" / "gate.conf").write_text(SNIPPET)
     (tmp_path / "gate.conf").write_text(SNIPPET)
     monkeypatch.setattr(sync, "AUTH_DIR", str(tmp_path / "auth"))
+    return tmp_path / "auth"
 
 
 def test_desired_state_merges_sources_and_last_source_wins():
@@ -277,7 +285,7 @@ def test_unchanged_snippet_is_left_alone(auth_dir):
 
 @pytest.mark.parametrize("blank", ["", "\n  \n"])
 def test_empty_snippet_is_an_error_and_never_ungates_the_host(auth_dir, caplog, blank):
-    (pathlib.Path(sync.AUTH_DIR) / "gate.conf").write_text(blank)
+    (auth_dir / "gate.conf").write_text(blank)
     npm = FakeNPM([npm_host(7, APP.host, f"{WITH_SNIPPET}\n")])
 
     engine(npm, replace(APP, auth="gate")).sync()
@@ -289,12 +297,47 @@ def test_empty_snippet_is_an_error_and_never_ungates_the_host(auth_dir, caplog, 
     )
 
 
-@pytest.mark.parametrize("auth", ["missing", "../gate", "Gate"])
-def test_unusable_snippet_skips_the_host(auth_dir, monkeypatch, auth):
+@pytest.mark.parametrize("auth", ["missing", "empty", "../gate", "Gate"])
+def test_unusable_snippet_disables_the_host_until_it_is_fixed(
+    auth_dir, monkeypatch, caplog, auth
+):
     monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    (auth_dir / "empty.conf").write_text("\n")
     npm = FakeNPM([npm_host(7, OTHER.host)])
+    source = StaticSource(replace(APP, auth=auth), replace(OTHER, auth=auth))
+    eng = SyncEngine(npm, [source])
 
-    engine(npm, replace(APP, auth=auth), replace(OTHER, auth=auth)).sync()
+    eng.sync()
+    eng.sync()
+
+    assert npm.writes == [
+        ("update", 7, "other.example.test", "10.0.0.6", "3000", "http"),
+        ("disable", 7, "other.example.test"),
+    ]
+    assert advanced_config(npm, OTHER.host) == sync.LOCKED_CONFIG
+    assert any(
+        r.levelno == logging.ERROR
+        and "other.example.test" in r.getMessage()
+        and repr(auth) in r.getMessage()
+        for r in caplog.records
+    )
+
+    npm.writes.clear()
+    source.targets = (replace(APP, auth="gate"), replace(OTHER, auth="gate"))
+    eng.sync()
+
+    assert npm.writes == [
+        ("create", "app.example.test", "10.0.0.5", "8080", "http"),
+        ("update", 7, "other.example.test", "10.0.0.6", "3000", "http"),
+        ("enable", 7, "other.example.test"),
+    ]
+    assert advanced_config(npm, OTHER.host) == WITH_SNIPPET
+
+
+def test_a_host_disabled_by_hand_stays_disabled():
+    npm = FakeNPM([npm_host(7, APP.host, enabled=False)])
+
+    engine(npm, APP).sync()
 
     assert npm.writes == []
 
