@@ -85,6 +85,18 @@ def backup_and_purge(npm: NPMClient):
     log.info("Purge complete")
 
 
+def sync_loop(engine, sync_requested, interval):
+    """Sync now, then every `interval` seconds or 2 seconds after a request."""
+    while True:
+        try:
+            engine.sync()
+        except Exception as e:
+            log.error("Sync error: %s", e)
+        if sync_requested.wait(timeout=interval):
+            time.sleep(2)
+            sync_requested.clear()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Nginx Proxy Sync")
     parser.add_argument(
@@ -129,17 +141,9 @@ def main():
     engine = SyncEngine(npm, sources, pihole=pihole if pihole.enabled else None)
     sync_requested = threading.Event()
 
-    def sync_loop():
-        while True:
-            try:
-                engine.sync()
-            except Exception as e:
-                log.error("Sync error: %s", e)
-            if sync_requested.wait(timeout=SYNC_INTERVAL):
-                time.sleep(2)
-                sync_requested.clear()
-
-    threading.Thread(target=sync_loop, daemon=True).start()
+    threading.Thread(
+        target=sync_loop, args=(engine, sync_requested, SYNC_INTERVAL), daemon=True
+    ).start()
     log.info("Periodic sync every %ds", SYNC_INTERVAL)
 
     while True:
