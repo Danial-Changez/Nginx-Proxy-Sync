@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from urllib.parse import unquote
 
+import pytest
+
 from nginx_proxy_sync.clients import PiholeClient
 from nginx_proxy_sync.clients import pihole as pihole_client
 
@@ -74,3 +76,34 @@ def test_each_record_is_sent_as_one_encoded_path_segment(monkeypatch):
     client.remove_host("a/../b.example.test")
 
     assert paths == ["/config/dns/hosts/10.0.0.2%20a%2F..%2Fb.example.test"] * 2
+
+
+def fake_docker(monkeypatch, exit_code):
+    """Fake docker.from_env(); return the list of (container, argv) it runs."""
+    runs = []
+
+    def get(name):
+        def exec_run(argv):
+            runs.append((name, argv))
+            return exit_code, b"output"
+
+        return SimpleNamespace(exec_run=exec_run)
+
+    client = SimpleNamespace(containers=SimpleNamespace(get=get))
+    monkeypatch.setattr(pihole_client.docker, "from_env", lambda: client)
+    return runs
+
+
+def test_flush_runs_reloaddns_in_the_pihole_container(monkeypatch):
+    runs = fake_docker(monkeypatch, exit_code=0)
+
+    PiholeClient().flush_cache()
+
+    assert runs == [("pihole", ["pihole", "reloaddns"])]
+
+
+def test_a_failed_flush_raises(monkeypatch):
+    fake_docker(monkeypatch, exit_code=1)
+
+    with pytest.raises(RuntimeError, match="exited 1"):
+        PiholeClient().flush_cache()
