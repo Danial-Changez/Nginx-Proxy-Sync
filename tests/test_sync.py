@@ -54,17 +54,9 @@ class FakeNPM(NPMClient):
 class RecordingPihole:
     def __init__(self):
         self.synced = None
-        self.added = []
-        self.removed = []
 
     def sync_domains(self, domains):
         self.synced = set(domains)
-
-    def add_host(self, domain):
-        self.added.append(domain)
-
-    def remove_host(self, domain):
-        self.removed.append(domain)
 
 
 class StaticSource(DiscoverySource):
@@ -210,43 +202,3 @@ def test_sync_sends_managed_and_manual_domains_to_pihole():
     engine(npm, APP, pihole=pihole).sync()
 
     assert pihole.synced == {"app.example.test", "manual.example.test"}
-
-
-def test_start_event_creates_host_only_if_missing():
-    npm = FakeNPM()
-    pihole = RecordingPihole()
-    eng = engine(npm, pihole=pihole)
-
-    eng.handle_start(APP)
-    eng.handle_start(APP)
-
-    assert npm.writes == [("create", "app.example.test", "10.0.0.5", "8080", "http")]
-    assert pihole.added == ["app.example.test"]
-
-
-def test_start_event_leaves_unmanaged_host_alone():
-    npm = FakeNPM([npm_host(2, APP.host, advanced_config="", forward_host="10.0.0.9")])
-
-    engine(npm).handle_start(APP)
-
-    assert npm.writes == []
-
-
-def test_stop_event_deletes_managed_host():
-    npm = FakeNPM([npm_host(1, APP.host), npm_host(2, OTHER.host)])
-    pihole = RecordingPihole()
-
-    engine(npm, pihole=pihole).handle_stop(APP.host)
-
-    assert npm.writes == [("delete", 1, "app.example.test")]
-    assert pihole.removed == ["app.example.test"]
-
-
-def test_stop_event_never_deletes_unmanaged_host():
-    npm = FakeNPM([npm_host(2, APP.host, advanced_config="")])
-    pihole = RecordingPihole()
-
-    engine(npm, pihole=pihole).handle_stop(APP.host)
-
-    assert npm.writes == []
-    assert pihole.removed == []

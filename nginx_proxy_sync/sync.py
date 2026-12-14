@@ -101,32 +101,6 @@ class SyncEngine:
                 all_domains.update(h.get("domain_names", []))
             self.pihole.sync_domains(all_domains)
 
-    def handle_start(self, target: ProxyTarget):
-        """Handle a container start event - create host if missing."""
-        existing = self.npm.list_hosts()
-        if any(target.host in h.get("domain_names", []) for h in existing):
-            return
-        self.npm.create_host(
-            target.host, target.forward_host, target.port, target.scheme
-        )
-        if self.pihole:
-            try:
-                self.pihole.add_host(target.host)
-            except Exception as e:
-                log.error("Failed to add Pi-hole DNS for %s: %s", target.host, e)
-
-    def handle_stop(self, domain):
-        """Handle a container stop event - delete managed host."""
-        for h in self.npm.list_hosts():
-            if domain in h.get("domain_names", []) and _is_managed(h):
-                self.npm.delete_host(h["id"], domain)
-                if self.pihole:
-                    try:
-                        self.pihole.remove_host(domain)
-                    except Exception as e:
-                        log.error("Failed to remove Pi-hole DNS for %s: %s", domain, e)
-                break
-
 
 def _is_managed(host):
     return MANAGED_MARKER in (host.get("advanced_config") or "")

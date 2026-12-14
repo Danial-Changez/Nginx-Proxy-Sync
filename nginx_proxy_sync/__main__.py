@@ -109,28 +109,24 @@ def main():
     docker_disc = DockerDiscovery(client)
     sources = [docker_disc, TrueNASDiscovery()]
     engine = SyncEngine(npm, sources, pihole=pihole if pihole.enabled else None)
+    sync_requested = threading.Event()
 
-    engine.sync()
-
-    def periodic_sync():
+    def sync_loop():
         while True:
-            time.sleep(SYNC_INTERVAL)
             try:
-                log.info("Running periodic sync")
                 engine.sync()
             except Exception as e:
-                log.error("Periodic sync error: %s", e)
+                log.error("Sync error: %s", e)
+            if sync_requested.wait(timeout=SYNC_INTERVAL):
+                time.sleep(2)
+                sync_requested.clear()
 
-    sync_thread = threading.Thread(target=periodic_sync, daemon=True)
-    sync_thread.start()
+    threading.Thread(target=sync_loop, daemon=True).start()
     log.info("Periodic sync every %ds", SYNC_INTERVAL)
 
     while True:
         try:
-            docker_disc.watch_events(
-                on_start=engine.handle_start,
-                on_stop=engine.handle_stop,
-            )
+            docker_disc.watch_events(on_change=sync_requested.set)
         except Exception as e:
             log.error("Event watch error: %s, restarting in 10s...", e)
             time.sleep(10)
