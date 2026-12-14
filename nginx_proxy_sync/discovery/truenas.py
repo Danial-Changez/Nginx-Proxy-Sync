@@ -102,5 +102,9 @@ def _call(ws, req_id, method, params):
     while msg.get("id") != req_id:
         msg = json.loads(ws.recv())
     if "error" in msg:
-        raise RuntimeError(f"TrueNAS {method} failed: {msg['error']}")
+        error = msg["error"]
+        message = error.get("message") if isinstance(error, dict) else None
+        if not isinstance(message, str):
+            message = "no error message"
+        raise RuntimeError(f"TrueNAS {method} failed: {message}")
     return msg.get("result")

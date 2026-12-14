@@ -107,6 +107,22 @@ def test_a_failed_query_raises_instead_of_returning_no_apps(connect, replies):
     assert sock.closed
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": -32001, "message": "denied", "data": {"args": ["secret-key"]}},
+        "secret-key",
+    ],
+)
+def test_a_failed_call_reports_only_the_error_message(connect, error):
+    connect({"error": error})
+
+    with pytest.raises(RuntimeError) as raised:
+        TrueNASDiscovery().discover()
+    assert "secret-key" not in str(raised.value)
+    assert str(raised.value).startswith("TrueNAS auth.login_with_api_key failed: ")
+
+
 def test_an_unreachable_truenas_raises(connect, monkeypatch):
     def refuse(url, **kwargs):
         raise ConnectionRefusedError(url)
