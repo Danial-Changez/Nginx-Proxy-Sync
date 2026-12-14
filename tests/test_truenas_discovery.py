@@ -71,6 +71,7 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
         app("glances"),
         app("stopped", state="STOPPED"),
         app("loopback", host_ip="127.0.0.1"),
+        app("bad/app"),
     ]
     sock, urls = connect({"result": True}, {"result": apps})
 

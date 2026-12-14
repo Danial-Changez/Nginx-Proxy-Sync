@@ -86,7 +86,7 @@ class SyncEngine:
         existing_by_domain = {}
         for h in existing:
             for d in h.get("domain_names", []):
-                existing_by_domain[d] = h
+                existing_by_domain[d.lower()] = h
 
         created = updated = deleted = 0
 
@@ -165,7 +165,7 @@ class SyncEngine:
         if self.pihole:
             all_domains = set(desired.keys())
             for h in self.npm.list_hosts():
-                all_domains.update(h.get("domain_names", []))
+                all_domains.update(d.lower() for d in h.get("domain_names", []))
             self.pihole.sync_domains(all_domains)
 
 

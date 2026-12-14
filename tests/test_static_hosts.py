@@ -24,7 +24,7 @@ def write(tmp_path, content):
 
 def test_valid_file_is_parsed_into_targets(tmp_path):
     cam = {
-        "host": "cam.example.com",
+        "host": "Cam.Example.com",
         "forward_host": "192.0.2.20",
         "port": 443,
         "scheme": "https",
@@ -81,7 +81,18 @@ def invalid(content, match, id):
         invalid([{**NAS, "host": "nas example.com"}], "host", "host-with-space"),
         invalid([{**NAS, "forward_host": None}], "forward_host", "null-forward-host"),
         invalid([{**NAS, "auth": 1}], "auth", "auth-not-a-string"),
+        invalid([{**NAS, "host": "nas/x.example.com"}], "host", "host-with-slash"),
+        invalid(
+            [{**NAS, "host": "-nas.example.com"}], "host", "label-starts-with-dash"
+        ),
+        invalid([{**NAS, "host": "nas..example.com"}], "host", "empty-label"),
+        invalid([{**NAS, "host": "nas.example.com."}], "host", "trailing-dot"),
         invalid([NAS, NAS], "more than once", "duplicate-host"),
+        invalid(
+            [NAS, {**NAS, "host": "NAS.example.com"}],
+            "more than once",
+            "duplicate-case",
+        ),
     ],
 )
 def test_invalid_entry_raises(tmp_path, content, match):

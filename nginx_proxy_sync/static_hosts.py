@@ -4,7 +4,7 @@ import json
 import logging
 
 from nginx_proxy_sync.config import DEFAULT_SCHEME
-from nginx_proxy_sync.models import ProxyTarget
+from nginx_proxy_sync.models import ProxyTarget, parse_host
 
 log = logging.getLogger("nginx-proxy-sync")
 
@@ -41,10 +41,15 @@ def _parse(index, entry) -> ProxyTarget:
     if unknown := entry.keys() - REQUIRED - OPTIONAL:
         raise invalid(f"unknown {', '.join(sorted(unknown))}")
 
-    for key in ("host", "forward_host"):
-        value = entry[key]
-        if not isinstance(value, str) or not value or any(c.isspace() for c in value):
-            raise invalid(f"{key} must be a non-empty string without spaces")
+    try:
+        host = parse_host(entry["host"])
+    except ValueError as e:
+        raise invalid(e) from e
+    forward_host = entry["forward_host"]
+    if not isinstance(forward_host, str) or not forward_host:
+        raise invalid("forward_host must be a non-empty string")
+    if any(c.isspace() for c in forward_host):
+        raise invalid("forward_host must not contain spaces")
     port = entry["port"]
     if type(port) is not int or not 1 <= port <= 65535:
         raise invalid("port must be an integer from 1 to 65535")
@@ -56,9 +61,9 @@ def _parse(index, entry) -> ProxyTarget:
         raise invalid("auth must be a string")
 
     return ProxyTarget(
-        host=entry["host"],
+        host=host,
         port=str(port),
-        forward_host=entry["forward_host"],
+        forward_host=forward_host,
         scheme=scheme,
         auth=auth,
     )

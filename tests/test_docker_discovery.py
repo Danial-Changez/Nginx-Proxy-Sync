@@ -70,7 +70,7 @@ def test_discover_returns_only_enabled_containers_with_defaults():
 def test_labels_override_defaults():
     labels = {
         **ENABLED,
-        "npm.host": "custom.example.org",
+        "npm.host": "Custom.Example.org",
         "npm.port": "9000",
         "npm.scheme": "https",
         "npm.forward_host": "10.0.0.5",
@@ -113,6 +113,14 @@ def test_port_is_detected_from_exposed_ports(ports, expected):
 
 def test_container_without_a_port_is_skipped():
     assert discovery([container("whoami", ports=())]).discover() == []
+
+
+@pytest.mark.parametrize("host", ["bad/host.example.org", "two words.example.org"])
+def test_container_with_an_invalid_host_name_is_skipped(caplog, host):
+    disc = discovery([container("whoami", labels={**ENABLED, "npm.host": host})])
+
+    assert disc.discover() == []
+    assert "not a valid host name" in caplog.text
 
 
 def test_start_stop_and_die_events_signal_a_change():

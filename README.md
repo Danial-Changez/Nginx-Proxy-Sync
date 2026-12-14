@@ -12,6 +12,8 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
    - if the [static hosts file](#static-hosts-file) is unusable, the sync changes nothing at all.
 3. Between syncs it follows Docker events. When a labelled container starts, stops or dies, it waits 2 seconds and runs a full sync early, so a burst of events (a stop followed by a die, a restart) leads to one sync. Every sync runs on the same thread, so two never overlap. A stopped container's host is only deleted by that sync, and only with `NPM_DELETE_ORPHANS=true`.
 
+Domain names from every source are lowercased and must be valid host names: labels of `a-z`, `0-9`, `-` and `_` separated by dots, with no wildcard. A container or TrueNAS app with an invalid name is skipped and logged; in the hosts file it makes the file invalid. Existing proxy hosts are matched without regard to case.
+
 Hosts created by this tool carry the marker `# managed-by:nginx-proxy-sync` in NPM's advanced-config field. Syncing only updates or deletes hosts that carry it, so a host you created by hand is left alone even if a discovered service uses the same domain.
 
 The one exception is `python -m nginx_proxy_sync --backup-and-purge`, which backs up and then deletes **every** proxy host, managed or not, and exits.
@@ -60,7 +62,7 @@ Set `NPM_HOSTS_FILE` to the path of a JSON file to proxy services that are neith
 
 | Field | Required | Description |
 |---|---|---|
-| `host` | yes | Domain of the proxy host. Each domain may appear once. |
+| `host` | yes | Domain of the proxy host. Each domain may appear once, whatever its case. |
 | `forward_host` | yes | Address NPM forwards to |
 | `port` | yes | Forward port, a JSON integer from 1 to 65535 |
 | `scheme` | no | `http` or `https`. Defaults to `NPM_DEFAULT_SCHEME`. |

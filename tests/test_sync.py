@@ -436,3 +436,27 @@ def test_unreachable_discovery_never_deletes(monkeypatch, make_source):
     SyncEngine(npm, [make_source(monkeypatch)]).sync()
 
     assert npm.writes == []
+
+
+@pytest.mark.parametrize(
+    ("label", "stored"),
+    [
+        ("NAS.example.test", "nas.example.test"),
+        ("nas.example.test", "NAS.example.test"),
+    ],
+)
+def test_host_names_match_whatever_their_case(monkeypatch, label, stored):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    labels = {
+        "npm.enable": "true",
+        "npm.host": label,
+        "npm.port": "8080",
+        "npm.forward_host": "10.0.0.5",
+    }
+    nas = SimpleNamespace(name="nas", labels=labels, attrs={})
+    client = SimpleNamespace(containers=SimpleNamespace(list=lambda: [nas]))
+    npm = FakeNPM([npm_host(7, stored)])
+
+    SyncEngine(npm, [DockerDiscovery(client)]).sync()
+
+    assert npm.writes == []
