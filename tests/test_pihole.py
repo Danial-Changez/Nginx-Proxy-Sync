@@ -63,3 +63,14 @@ def test_sync_domains_flushes_only_after_adding(monkeypatch):
     client.sync_domains({"kept.example.test"})
 
     assert writes == [("DELETE", "10.0.0.2 stale.example.test")]
+
+
+def test_each_record_is_sent_as_one_encoded_path_segment(monkeypatch):
+    client, _ = client_with_records(monkeypatch, [])
+    paths = []
+    monkeypatch.setattr(client, "_request", lambda method, path: paths.append(path))
+
+    client.add_host("a/../b.example.test")
+    client.remove_host("a/../b.example.test")
+
+    assert paths == ["/config/dns/hosts/10.0.0.2%20a%2F..%2Fb.example.test"] * 2

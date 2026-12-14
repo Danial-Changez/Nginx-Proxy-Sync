@@ -56,14 +56,14 @@ class PiholeClient:
 
     def add_host(self, domain):
         """Add a local DNS entry pointing domain to NPM_IP."""
-        entry = quote(f"{NPM_IP} {domain}")
+        entry = quote(f"{NPM_IP} {domain}", safe="")
         self._request("PUT", f"/config/dns/hosts/{entry}")
         log.info("Pi-hole DNS added: %s -> %s", domain, NPM_IP)
 
     def remove_host(self, domain, ip=None):
         """Remove a local DNS entry for domain."""
         target_ip = ip or NPM_IP
-        entry = quote(f"{target_ip} {domain}")
+        entry = quote(f"{target_ip} {domain}", safe="")
         try:
             self._request("DELETE", f"/config/dns/hosts/{entry}")
             log.info("Pi-hole DNS removed: %s", domain)
