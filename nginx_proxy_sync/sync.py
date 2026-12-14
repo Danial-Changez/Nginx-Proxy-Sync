@@ -7,9 +7,15 @@ import re
 import requests
 
 from nginx_proxy_sync.clients.npm import NPMClient
-from nginx_proxy_sync.config import AUTH_DIR, DELETE_ORPHANS, MANAGED_MARKER
+from nginx_proxy_sync.config import (
+    AUTH_DIR,
+    DELETE_ORPHANS,
+    HOSTS_FILE,
+    MANAGED_MARKER,
+)
 from nginx_proxy_sync.discovery.base import DiscoverySource
 from nginx_proxy_sync.models import ProxyTarget
+from nginx_proxy_sync.static_hosts import load_static_hosts
 
 log = logging.getLogger("nginx-proxy-sync")
 
@@ -27,8 +33,11 @@ class SyncEngine:
 
         Returns (desired, complete). A source that fails leaves the state
         incomplete: its services are unknown, not gone, so the caller must not
-        delete anything based on it.
+        delete anything based on it. Entries in HOSTS_FILE replace discovered
+        targets for the same domain. An unusable HOSTS_FILE raises OSError or
+        ValueError.
         """
+        static = load_static_hosts(HOSTS_FILE) if HOSTS_FILE else []
         desired = {}
         complete = True
         for source in self.sources:
@@ -40,17 +49,26 @@ class SyncEngine:
                 continue
             for target in targets:
                 desired[target.host] = target
+        for target in static:
+            if target.host in desired:
+                log.warning("Static host %s overrides a discovered target", target.host)
+            desired[target.host] = target
         return desired, complete
 
     def sync(self):
         """Full reconciliation: create, update, delete."""
+        try:
+            desired, complete = self.build_desired_state()
+        except (OSError, ValueError) as e:
+            log.error("Skipping sync: hosts file %s is unusable: %s", HOSTS_FILE, e)
+            return
+
         existing = self.npm.list_hosts()
         existing_by_domain = {}
         for h in existing:
             for d in h.get("domain_names", []):
                 existing_by_domain[d] = h
 
-        desired, complete = self.build_desired_state()
         created = updated = deleted = 0
 
         for domain, target in desired.items():

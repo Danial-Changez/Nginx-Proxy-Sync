@@ -1,0 +1,14 @@
+[
+  {
+    "host": "nas.example.com",
+    "forward_host": "192.0.2.10",
+    "port": 8080
+  },
+  {
+    "host": "cam.example.com",
+    "forward_host": "192.0.2.20",
+    "port": 443,
+    "scheme": "https",
+    "auth": "forward-auth"
+  }
+]

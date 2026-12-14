@@ -4,9 +4,9 @@ Auto-discovers services and manages Nginx Proxy Manager proxy hosts from:
 
   1. Docker containers with the label  npm.enable: "true"
   2. TrueNAS apps discovered via the TrueNAS API
+  3. Entries in the JSON file named by NPM_HOSTS_FILE, which win over 1 and 2
 
-Anything else (remote VMs, host-network services) should be added
-manually via the NPM UI. Syncing never modifies entries it did not create.
+Syncing never modifies entries it did not create.
 
 Per-service label overrides:
   npm.host         custom domain (overrides auto-derived name)

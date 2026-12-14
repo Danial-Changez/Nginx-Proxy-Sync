@@ -16,7 +16,7 @@ NPM_DOMAIN = os.environ.get("NPM_DOMAIN", "")
 DEFAULT_SCHEME = os.environ.get("NPM_DEFAULT_SCHEME", "http")
 DEFAULT_CERT_NAME = os.environ.get("NPM_DEFAULT_CERT_NAME", "")
 
-REMOTE_CONFIG = os.environ.get("NPM_REMOTE_CONFIG", "/config/remote-hosts.json")
+HOSTS_FILE = os.environ.get("NPM_HOSTS_FILE", "")
 DELETE_ORPHANS = os.environ.get("NPM_DELETE_ORPHANS", "false").lower() == "true"
 
 TRUENAS_URL = os.environ.get("TRUENAS_URL", "")

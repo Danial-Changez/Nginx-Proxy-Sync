@@ -1,6 +1,6 @@
 # Nginx Proxy Sync
 
-Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-manager) (NPM) proxy hosts, and optionally Pi-hole local DNS records, in step with the services that are actually running. It discovers Docker containers by label and TrueNAS apps through the TrueNAS JSON-RPC API, then creates, updates and deletes proxy hosts through the NPM REST API.
+Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-manager) (NPM) proxy hosts, and optionally Pi-hole local DNS records, in step with the services that are actually running. It discovers Docker containers by label and TrueNAS apps through the TrueNAS JSON-RPC API, reads any other services from a static hosts file, then creates, updates and deletes proxy hosts through the NPM REST API.
 
 ## How it works
 
@@ -9,6 +9,7 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
    - a discovered service whose domain has no proxy host gets one;
    - a managed host whose forward host, port, scheme or [auth snippet](#auth-snippets) no longer matches its service is updated;
    - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted. If any source fails to answer, nothing is deleted that cycle, since its services are unknown rather than gone.
+   - if the [static hosts file](#static-hosts-file) is unusable, the sync changes nothing at all.
 3. Between syncs it follows Docker events. When a labelled container starts, stops or dies, it waits 2 seconds and runs a full sync early, so a burst of events (a stop followed by a die, a restart) leads to one sync. Every sync runs on the same thread, so two never overlap. A stopped container's host is only deleted by that sync, and only with `NPM_DELETE_ORPHANS=true`.
 
 Hosts created by this tool carry the marker `# managed-by:nginx-proxy-sync` in NPM's advanced-config field. Syncing only updates or deletes hosts that carry it, so a host you created by hand is left alone even if a discovered service uses the same domain.
@@ -43,6 +44,29 @@ An auth snippet is a file of NPM advanced config, such as forward-auth directive
 - Snippets are read on every sync, so adding, changing or removing one updates its hosts on the next sync.
 - A host whose snippet is missing or badly named is skipped and logged: it is not created, and an existing host keeps its current config. A protected app never goes live unprotected.
 
+## Static hosts file
+
+Set `NPM_HOSTS_FILE` to the path of a JSON file to proxy services that are neither labelled containers nor TrueNAS apps, such as a VM or a device on the network. The file is read again on every sync, so an edit applies on the next one. [examples/config/hosts.json](examples/config/hosts.json) is a starting point:
+
+```json
+[
+  {"host": "nas.example.com", "forward_host": "192.0.2.10", "port": 8080},
+  {"host": "cam.example.com", "forward_host": "192.0.2.20", "port": 443, "scheme": "https", "auth": "forward-auth"}
+]
+```
+
+| Field | Required | Description |
+|---|---|---|
+| `host` | yes | Domain of the proxy host. Each domain may appear once. |
+| `forward_host` | yes | Address NPM forwards to |
+| `port` | yes | Forward port, a JSON integer from 1 to 65535 |
+| `scheme` | no | `http` or `https`. Defaults to `NPM_DEFAULT_SCHEME`. |
+| `auth` | no | Name of an [auth snippet](#auth-snippets) |
+
+- A domain in the file that Docker or TrueNAS also discovers uses the file's entry, and every sync logs a warning naming it. To move an app, add it to the file first, then remove it from where it was discovered.
+- If the file is missing, unreadable or invalid (not a JSON array, a missing or unknown field, a wrong type, a bad port or scheme, a domain listed twice), the sync logs an error and changes nothing that cycle: no proxy host is created, updated or deleted and Pi-hole is left alone, whatever `NPM_DELETE_ORPHANS` is set to. A failing Docker or TrueNAS source only stops deletions, but a broken file stops everything, because without its overrides a sync would push the discovered targets back onto the overridden hosts.
+- Mount the folder that holds the file rather than the file itself. Editors that save by replacing the file leave a single-file mount showing the old copy.
+
 ## Configuration
 
 All configuration is read from environment variables at start-up.
@@ -58,6 +82,7 @@ All configuration is read from environment variables at start-up.
 | `NPM_NETWORK` | empty | Docker network shared with NPM; containers on it are forwarded by name instead of IP |
 | `NPM_DELETE_ORPHANS` | `false` | `true` deletes managed hosts whose service is gone during a sync |
 | `NPM_SYNC_INTERVAL` | `60` | Seconds between syncs |
+| `NPM_HOSTS_FILE` | empty | Path of the [static hosts file](#static-hosts-file). Empty turns it off. |
 | `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL); TLS certificates are not verified. |
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
@@ -66,8 +91,6 @@ All configuration is read from environment variables at start-up.
 | `PIHOLE_URL` | empty | Pi-hole base URL. DNS sync runs when this and `PIHOLE_PASSWORD` are set. |
 | `PIHOLE_PASSWORD` | empty | Pi-hole password |
 | `NPM_IP` | empty | Address the Pi-hole records point at; set it when DNS sync is on |
-
-`NPM_REMOTE_CONFIG` (default `/config/remote-hosts.json`) is also read, but only by the static-file source in `nginx_proxy_sync/discovery/remote.py`, which the entry point does not enable.
 
 ## Running with Docker
 
@@ -84,7 +107,7 @@ To build the image on its own:
 docker build -t nginx-proxy-sync .
 ```
 
-Mount a volume at `/data` to keep the start-up backups.
+Mount a volume at `/data` to keep the start-up backups. The example also mounts `examples/config` read-only at `/config`, where the default `NPM_AUTH_DIR` (`/config/auth`) and the hosts file it suggests live.
 
 ## Development
 
@@ -107,8 +130,9 @@ nginx_proxy_sync/
 ├── config.py       environment variables
 ├── models.py       ProxyTarget dataclass
 ├── sync.py         reconciliation engine
+├── static_hosts.py static hosts file parser
 ├── clients/        NPM and Pi-hole API clients
-└── discovery/      Docker, TrueNAS and static-file sources
+└── discovery/      Docker and TrueNAS sources
 tests/
 examples/
 ```
