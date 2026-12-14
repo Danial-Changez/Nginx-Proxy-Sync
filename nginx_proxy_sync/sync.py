@@ -154,7 +154,10 @@ def _advanced_config(target: ProxyTarget):
     if not AUTH_NAME.fullmatch(target.auth):
         raise ValueError("names may only use a-z, 0-9 and -")
     with open(os.path.join(AUTH_DIR, f"{target.auth}.conf"), encoding="utf-8") as f:
-        return f"{MANAGED_MARKER}\n{f.read().rstrip()}"
+        snippet = f.read().rstrip()
+    if not snippet:
+        raise ValueError("the snippet is empty")
+    return f"{MANAGED_MARKER}\n{snippet}"
 
 
 def _needs_update(existing, target: ProxyTarget, advanced):

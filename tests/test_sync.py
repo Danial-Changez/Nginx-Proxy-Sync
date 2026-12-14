@@ -2,6 +2,7 @@
 
 import json
 import logging
+import pathlib
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -272,6 +273,20 @@ def test_unchanged_snippet_is_left_alone(auth_dir):
     engine(npm, replace(APP, auth="gate")).sync()
 
     assert npm.writes == []
+
+
+@pytest.mark.parametrize("blank", ["", "\n  \n"])
+def test_empty_snippet_is_an_error_and_never_ungates_the_host(auth_dir, caplog, blank):
+    (pathlib.Path(sync.AUTH_DIR) / "gate.conf").write_text(blank)
+    npm = FakeNPM([npm_host(7, APP.host, f"{WITH_SNIPPET}\n")])
+
+    engine(npm, replace(APP, auth="gate")).sync()
+
+    assert advanced_config(npm, APP.host) != MANAGED_MARKER
+    assert any(
+        r.levelno == logging.ERROR and "snippet is empty" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 @pytest.mark.parametrize("auth", ["missing", "../gate", "Gate"])
