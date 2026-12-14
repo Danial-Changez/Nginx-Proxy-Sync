@@ -75,6 +75,11 @@ class StaticSource(DiscoverySource):
         return list(self.targets)
 
 
+class FailingSource(DiscoverySource):
+    def discover(self):
+        raise RuntimeError("API down")
+
+
 def npm_host(host_id, domain, advanced_config=MANAGED_MARKER, **overrides):
     """A proxy host as the NPM API returns it (note the integer port)."""
     return {
@@ -98,7 +103,7 @@ def test_desired_state_merges_sources_and_last_source_wins():
 
     desired = SyncEngine(FakeNPM(), sources).build_desired_state()
 
-    assert desired == {APP.host: moved, OTHER.host: OTHER}
+    assert desired == ({APP.host: moved, OTHER.host: OTHER}, True)
 
 
 def test_created_host_is_managed_on_later_syncs():
@@ -162,6 +167,24 @@ def test_only_managed_orphans_are_deleted(monkeypatch):
     engine(npm, APP).sync()
 
     assert npm.writes == [("delete", 1, "gone.example.test")]
+
+
+def test_failed_source_blocks_orphan_deletion(monkeypatch):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM([npm_host(1, "gone.example.test")])
+
+    SyncEngine(npm, [StaticSource(), FailingSource()]).sync()
+
+    assert npm.writes == []
+
+
+def test_failed_source_still_allows_creates(monkeypatch):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM([npm_host(1, "gone.example.test")])
+
+    SyncEngine(npm, [StaticSource(APP), FailingSource()]).sync()
+
+    assert npm.writes == [("create", "app.example.test", "10.0.0.5", "8080", "http")]
 
 
 def test_sync_continues_after_a_failed_write(monkeypatch):

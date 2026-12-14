@@ -18,13 +18,25 @@ class SyncEngine:
         self.sources = sources
         self.pihole = pihole
 
-    def build_desired_state(self) -> dict[str, ProxyTarget]:
-        """Merge all discovery sources into a single desired state dict."""
+    def build_desired_state(self) -> tuple[dict[str, ProxyTarget], bool]:
+        """Merge all discovery sources into a single desired state dict.
+
+        Returns (desired, complete). A source that fails leaves the state
+        incomplete: its services are unknown, not gone, so the caller must not
+        delete anything based on it.
+        """
         desired = {}
+        complete = True
         for source in self.sources:
-            for target in source.discover():
+            try:
+                targets = source.discover()
+            except Exception as e:
+                log.error("Discovery failed for %s: %s", type(source).__name__, e)
+                complete = False
+                continue
+            for target in targets:
                 desired[target.host] = target
-        return desired
+        return desired, complete
 
     def sync(self):
         """Full reconciliation: create, update, delete."""
@@ -34,7 +46,7 @@ class SyncEngine:
             for d in h.get("domain_names", []):
                 existing_by_domain[d] = h
 
-        desired = self.build_desired_state()
+        desired, complete = self.build_desired_state()
         created = updated = deleted = 0
 
         for domain, target in desired.items():
@@ -61,7 +73,9 @@ class SyncEngine:
                 except requests.HTTPError as e:
                     log.error("Failed to create %s: %s", domain, e)
 
-        if DELETE_ORPHANS:
+        if DELETE_ORPHANS and not complete:
+            log.warning("Skipping orphan deletion: discovery incomplete this cycle")
+        elif DELETE_ORPHANS:
             for domain, ex in existing_by_domain.items():
                 if domain not in desired and _is_managed(ex):
                     try:

@@ -8,7 +8,7 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
 2. It runs a full sync, then repeats it every `NPM_SYNC_INTERVAL` seconds:
    - a discovered service whose domain has no proxy host gets one;
    - a managed host whose forward host, port or scheme no longer matches its service is updated;
-   - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted.
+   - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted. If any source fails to answer, nothing is deleted that cycle, since its services are unknown rather than gone.
 3. Between syncs it follows Docker events. A labelled container that starts gets a proxy host if its domain has none. One that stops or dies has its managed host deleted, whatever `NPM_DELETE_ORPHANS` is set to.
 
 Hosts created by this tool carry the marker `# managed-by:nginx-proxy-sync` in NPM's advanced-config field. Syncing and event handling only update or delete hosts that carry it, so a host you created by hand is left alone even if a discovered service uses the same domain.
