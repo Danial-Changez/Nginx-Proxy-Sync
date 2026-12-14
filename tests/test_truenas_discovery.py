@@ -56,7 +56,7 @@ def connect(monkeypatch):
         sock = FakeSocket(replies)
 
         def create_connection(url, **kwargs):
-            urls.append(url)
+            urls.append((url, kwargs["timeout"]))
             return sock
 
         monkeypatch.setattr(truenas_discovery, "create_connection", create_connection)
@@ -84,7 +84,7 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
             auth="gate",
         )
     ]
-    assert urls == ["wss://nas.example.test/api/current"]
+    assert urls == [("wss://nas.example.test/api/current", 15)]
     assert sock.methods == ["auth.login_with_api_key", "app.query"]
     assert sock.closed
 
