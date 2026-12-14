@@ -118,9 +118,14 @@ class SyncEngine:
                     created += 1
                 continue
 
-            current = True
+            enabled = ex.get("enabled", True)
+            recovering = not locked and not enabled and _is_locked(ex)
+            if recovering and not self._write(
+                "enable", domain, self.npm.set_enabled, ex["id"], domain, True
+            ):
+                continue
             if _needs_update(ex, target, advanced):
-                current = self._write(
+                updated += self._write(
                     "update",
                     domain,
                     self.npm.update_host,
@@ -129,15 +134,9 @@ class SyncEngine:
                     *forward,
                     advanced,
                 )
-                updated += current
-            enabled = ex.get("enabled", True)
             if locked and enabled:
                 self._write(
                     "disable", domain, self.npm.set_enabled, ex["id"], domain, False
-                )
-            elif not locked and current and not enabled and _is_locked(ex):
-                self._write(
-                    "enable", domain, self.npm.set_enabled, ex["id"], domain, True
                 )
 
         if DELETE_ORPHANS and not complete:

@@ -328,10 +328,38 @@ def test_unusable_snippet_disables_the_host_until_it_is_fixed(
 
     assert npm.writes == [
         ("create", "app.example.test", "10.0.0.5", "8080", "http"),
-        ("update", 7, "other.example.test", "10.0.0.6", "3000", "http"),
         ("enable", 7, "other.example.test"),
+        ("update", 7, "other.example.test", "10.0.0.6", "3000", "http"),
     ]
     assert advanced_config(npm, OTHER.host) == WITH_SNIPPET
+
+
+def test_a_failed_enable_keeps_the_lock_and_is_retried(auth_dir, monkeypatch):
+    npm = FakeNPM([npm_host(7, APP.host, sync.LOCKED_CONFIG, enabled=False)])
+    set_enabled = npm.set_enabled
+    failures = [requests.HTTPError("502 Bad Gateway")]
+
+    def fail_once(*args):
+        if failures:
+            raise failures.pop()
+        set_enabled(*args)
+
+    monkeypatch.setattr(npm, "set_enabled", fail_once)
+    eng = engine(npm, replace(APP, auth="gate"))
+
+    eng.sync()
+
+    assert npm.writes == []
+    assert advanced_config(npm, APP.host) == sync.LOCKED_CONFIG
+
+    eng.sync()
+
+    assert npm.writes == [
+        ("enable", 7, "app.example.test"),
+        ("update", 7, "app.example.test", "10.0.0.5", "8080", "http"),
+    ]
+    assert advanced_config(npm, APP.host) == WITH_SNIPPET
+    assert npm.hosts[0]["enabled"] is True
 
 
 def test_a_host_disabled_by_hand_stays_disabled():

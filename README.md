@@ -47,7 +47,7 @@ An auth snippet is a file of NPM advanced config, such as forward-auth directive
 - A host whose snippet is missing, empty or badly named is never served without it, and each sync logs an error naming the host and the snippet:
   - a new host is not created;
   - an existing managed host is locked: its advanced config becomes the marker, the line `# locked-by:nginx-proxy-sync: its auth snippet is unusable` and `return 503;`, and the host is disabled, so NPM's list shows it as disabled.
-  - Once the snippet is usable again, the next sync writes it into the host and enables it. A managed host disabled by hand, without the lock line, stays disabled.
+  - Once the snippet is usable again, the next sync enables the host while it still answers 503, then writes the snippet. If either step fails, the lock line stays and the next sync tries again. A managed host disabled by hand, without the lock line, stays disabled.
 
 ## Static hosts file
 
