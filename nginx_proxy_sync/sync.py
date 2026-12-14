@@ -31,10 +31,10 @@ class SyncEngine:
         self.pihole = pihole
 
     def _write(self, action, domain, call, *args):
-        """Make one NPM write, logging an HTTP error. Returns whether it worked."""
+        """Make one NPM write, logging a request error. Returns whether it worked."""
         try:
             call(*args)
-        except requests.HTTPError as e:
+        except requests.RequestException as e:
             log.error("Failed to %s %s: %s", action, domain, e)
             return False
         return True
@@ -144,11 +144,9 @@ class SyncEngine:
         elif DELETE_ORPHANS:
             for domain, ex in existing_by_domain.items():
                 if domain not in desired and _is_managed(ex):
-                    try:
-                        self.npm.delete_host(ex["id"], domain)
-                        deleted += 1
-                    except requests.HTTPError as e:
-                        log.error("Failed to delete orphan %s: %s", domain, e)
+                    deleted += self._write(
+                        "delete orphan", domain, self.npm.delete_host, ex["id"], domain
+                    )
 
         log.info(
             "Sync complete: %d desired, %d existing, "

@@ -362,6 +362,48 @@ def test_a_failed_enable_keeps_the_lock_and_is_retried(auth_dir, monkeypatch):
     assert npm.hosts[0]["enabled"] is True
 
 
+@pytest.mark.parametrize("error", [requests.ConnectionError, requests.Timeout])
+def test_a_network_error_on_one_host_does_not_stop_the_sync(
+    auth_dir, monkeypatch, error
+):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM(
+        [
+            npm_host(7, APP.host),
+            npm_host(8, OTHER.host),
+            npm_host(9, "gone.example.test"),
+            npm_host(10, "stale.example.test"),
+        ]
+    )
+    update_host, delete_host = npm.update_host, npm.delete_host
+
+    def fail_for_app(host_id, *args):
+        if host_id == 7:
+            raise error("connection reset")
+        update_host(host_id, *args)
+
+    def fail_for_gone(host_id, domain):
+        if host_id == 9:
+            raise error("connection reset")
+        delete_host(host_id, domain)
+
+    monkeypatch.setattr(npm, "update_host", fail_for_app)
+    monkeypatch.setattr(npm, "delete_host", fail_for_gone)
+    pihole = RecordingPihole()
+
+    engine(
+        npm, replace(APP, auth="missing"), replace(OTHER, auth="missing"), pihole=pihole
+    ).sync()
+
+    assert npm.writes == [
+        ("disable", 7, "app.example.test"),
+        ("update", 8, "other.example.test", "10.0.0.6", "3000", "http"),
+        ("disable", 8, "other.example.test"),
+        ("delete", 10, "stale.example.test"),
+    ]
+    assert pihole.synced is not None
+
+
 def test_a_host_disabled_by_hand_stays_disabled():
     npm = FakeNPM([npm_host(7, APP.host, enabled=False)])
 
