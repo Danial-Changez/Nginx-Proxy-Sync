@@ -61,6 +61,7 @@ class DockerDiscovery(DiscoverySource):
             port=port,
             forward_host=forward_host,
             scheme=scheme,
+            auth=labels.get("npm.auth", ""),
         )
 
     @staticmethod

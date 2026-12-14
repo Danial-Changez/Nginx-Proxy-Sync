@@ -14,6 +14,8 @@ from nginx_proxy_sync.sync import SyncEngine
 
 APP = ProxyTarget(host="app.example.test", port="8080", forward_host="10.0.0.5")
 OTHER = ProxyTarget(host="other.example.test", port="3000", forward_host="10.0.0.6")
+SNIPPET = "proxy_set_header X-Example on;\n"
+WITH_SNIPPET = f"{MANAGED_MARKER}\n{SNIPPET.rstrip()}"
 
 
 class FakeNPM(NPMClient):
@@ -31,13 +33,27 @@ class FakeNPM(NPMClient):
     def list_hosts(self):
         return list(self.hosts)
 
-    def create_host(self, domain, forward_host, forward_port, scheme="http"):
-        payload = self._base_payload(domain, forward_host, forward_port, scheme)
+    def create_host(
+        self, domain, forward_host, forward_port, scheme="http", advanced=MANAGED_MARKER
+    ):
+        payload = self._base_payload(
+            domain, forward_host, forward_port, scheme, advanced
+        )
         self.hosts.append({"id": 100 + len(self.hosts), **payload})
         self.writes.append(("create", domain, forward_host, forward_port, scheme))
 
-    def update_host(self, host_id, domain, forward_host, forward_port, scheme="http"):
-        payload = self._base_payload(domain, forward_host, forward_port, scheme)
+    def update_host(
+        self,
+        host_id,
+        domain,
+        forward_host,
+        forward_port,
+        scheme="http",
+        advanced=MANAGED_MARKER,
+    ):
+        payload = self._base_payload(
+            domain, forward_host, forward_port, scheme, advanced
+        )
         self.hosts = [
             {"id": host_id, **payload} if host["id"] == host_id else host
             for host in self.hosts
@@ -87,6 +103,20 @@ def npm_host(host_id, domain, advanced_config=MANAGED_MARKER, **overrides):
 
 def engine(npm, *targets, pihole=None):
     return SyncEngine(npm, [StaticSource(*targets)], pihole=pihole)
+
+
+def advanced_config(npm, domain):
+    [host] = [host for host in npm.hosts if domain in host["domain_names"]]
+    return host["advanced_config"]
+
+
+@pytest.fixture
+def auth_dir(tmp_path, monkeypatch):
+    """An auth folder holding gate.conf, with another gate.conf just outside it."""
+    (tmp_path / "auth").mkdir()
+    (tmp_path / "auth" / "gate.conf").write_text(SNIPPET)
+    (tmp_path / "gate.conf").write_text(SNIPPET)
+    monkeypatch.setattr(sync, "AUTH_DIR", str(tmp_path / "auth"))
 
 
 def test_desired_state_merges_sources_and_last_source_wins():
@@ -202,3 +232,45 @@ def test_sync_sends_managed_and_manual_domains_to_pihole():
     engine(npm, APP, pihole=pihole).sync()
 
     assert pihole.synced == {"app.example.test", "manual.example.test"}
+
+
+def test_new_host_gets_the_marker_and_its_snippet(auth_dir):
+    npm = FakeNPM()
+
+    engine(npm, replace(APP, auth="gate")).sync()
+
+    assert advanced_config(npm, APP.host) == WITH_SNIPPET
+
+
+def test_adding_a_snippet_later_updates_the_host(auth_dir):
+    npm = FakeNPM([npm_host(7, APP.host)])
+
+    engine(npm, replace(APP, auth="gate")).sync()
+
+    assert advanced_config(npm, APP.host) == WITH_SNIPPET
+
+
+def test_removing_the_snippet_strips_it(auth_dir):
+    npm = FakeNPM([npm_host(7, APP.host, f"{WITH_SNIPPET}\n")])
+
+    engine(npm, APP).sync()
+
+    assert advanced_config(npm, APP.host) == MANAGED_MARKER
+
+
+def test_unchanged_snippet_is_left_alone(auth_dir):
+    npm = FakeNPM([npm_host(7, APP.host, f"{WITH_SNIPPET}\n")])
+
+    engine(npm, replace(APP, auth="gate")).sync()
+
+    assert npm.writes == []
+
+
+@pytest.mark.parametrize("auth", ["missing", "../gate", "Gate"])
+def test_unusable_snippet_skips_the_host(auth_dir, monkeypatch, auth):
+    monkeypatch.setattr(sync, "DELETE_ORPHANS", True)
+    npm = FakeNPM([npm_host(7, OTHER.host)])
+
+    engine(npm, replace(APP, auth=auth), replace(OTHER, auth=auth)).sync()
+
+    assert npm.writes == []

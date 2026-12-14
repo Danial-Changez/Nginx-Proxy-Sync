@@ -13,6 +13,7 @@ Per-service label overrides:
   npm.port         forward port  (overrides auto-detected port)
   npm.scheme       forward scheme (overrides NPM_DEFAULT_SCHEME)
   npm.forward_host forward IP    (overrides container IP detection)
+  npm.auth         auth snippet  (written into the host's advanced config)
 """
 
 import argparse

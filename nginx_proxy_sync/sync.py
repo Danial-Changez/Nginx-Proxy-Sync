@@ -1,15 +1,19 @@
 """Sync engine - reconciles desired proxy state with NPM."""
 
 import logging
+import os
+import re
 
 import requests
 
 from nginx_proxy_sync.clients.npm import NPMClient
-from nginx_proxy_sync.config import DELETE_ORPHANS, MANAGED_MARKER
+from nginx_proxy_sync.config import AUTH_DIR, DELETE_ORPHANS, MANAGED_MARKER
 from nginx_proxy_sync.discovery.base import DiscoverySource
 from nginx_proxy_sync.models import ProxyTarget
 
 log = logging.getLogger("nginx-proxy-sync")
+
+AUTH_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 class SyncEngine:
@@ -50,9 +54,24 @@ class SyncEngine:
         created = updated = deleted = 0
 
         for domain, target in desired.items():
+            try:
+                advanced = _advanced_config(target)
+            except (OSError, ValueError) as e:
+                log.error(
+                    "Skipping %s: auth snippet %r is unusable: %s",
+                    domain,
+                    target.auth,
+                    e,
+                )
+                continue
             if domain in existing_by_domain:
                 ex = existing_by_domain[domain]
-                if _is_managed(ex) and _needs_update(ex, target):
+                if not _is_managed(ex):
+                    log.warning(
+                        "Skipping %s: an unmanaged proxy host already uses this domain",
+                        domain,
+                    )
+                elif _needs_update(ex, target, advanced):
                     try:
                         self.npm.update_host(
                             ex["id"],
@@ -60,6 +79,7 @@ class SyncEngine:
                             target.forward_host,
                             target.port,
                             target.scheme,
+                            advanced,
                         )
                         updated += 1
                     except requests.HTTPError as e:
@@ -67,7 +87,11 @@ class SyncEngine:
             else:
                 try:
                     self.npm.create_host(
-                        domain, target.forward_host, target.port, target.scheme
+                        domain,
+                        target.forward_host,
+                        target.port,
+                        target.scheme,
+                        advanced,
                     )
                     created += 1
                 except requests.HTTPError as e:
@@ -106,9 +130,19 @@ def _is_managed(host):
     return MANAGED_MARKER in (host.get("advanced_config") or "")
 
 
-def _needs_update(existing, target: ProxyTarget):
+def _advanced_config(target: ProxyTarget):
+    if not target.auth:
+        return MANAGED_MARKER
+    if not AUTH_NAME.fullmatch(target.auth):
+        raise ValueError("names may only use a-z, 0-9 and -")
+    with open(os.path.join(AUTH_DIR, f"{target.auth}.conf"), encoding="utf-8") as f:
+        return f"{MANAGED_MARKER}\n{f.read().rstrip()}"
+
+
+def _needs_update(existing, target: ProxyTarget, advanced):
     return (
         existing.get("forward_host") != target.forward_host
         or str(existing.get("forward_port")) != str(target.port)
         or existing.get("forward_scheme") != target.scheme
+        or (existing.get("advanced_config") or "").rstrip() != advanced
     )

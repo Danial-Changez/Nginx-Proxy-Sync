@@ -11,3 +11,4 @@ class ProxyTarget:
     port: str
     forward_host: str
     scheme: str = "http"
+    auth: str = ""

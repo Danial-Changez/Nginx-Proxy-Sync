@@ -78,7 +78,7 @@ class NPMClient:
         resp.raise_for_status()
         return resp.json()
 
-    def _base_payload(self, domain, forward_host, forward_port, scheme):
+    def _base_payload(self, domain, forward_host, forward_port, scheme, advanced):
         return {
             "domain_names": [domain],
             "forward_host": forward_host,
@@ -91,15 +91,19 @@ class NPMClient:
             "block_exploits": True,
             "allow_websocket_upgrade": True,
             "meta": {"letsencrypt_agree": False, "dns_challenge": False},
-            "advanced_config": MANAGED_MARKER,
+            "advanced_config": advanced,
             "locations": [],
             "caching_enabled": False,
             "hsts_enabled": False,
             "hsts_subdomains": False,
         }
 
-    def create_host(self, domain, forward_host, forward_port, scheme="http"):
-        payload = self._base_payload(domain, forward_host, forward_port, scheme)
+    def create_host(
+        self, domain, forward_host, forward_port, scheme="http", advanced=MANAGED_MARKER
+    ):
+        payload = self._base_payload(
+            domain, forward_host, forward_port, scheme, advanced
+        )
         resp = requests.post(
             f"{NPM_URL}/api/nginx/proxy-hosts",
             json=payload,
@@ -116,8 +120,18 @@ class NPMClient:
         )
         return resp.json()
 
-    def update_host(self, host_id, domain, forward_host, forward_port, scheme="http"):
-        payload = self._base_payload(domain, forward_host, forward_port, scheme)
+    def update_host(
+        self,
+        host_id,
+        domain,
+        forward_host,
+        forward_port,
+        scheme="http",
+        advanced=MANAGED_MARKER,
+    ):
+        payload = self._base_payload(
+            domain, forward_host, forward_port, scheme, advanced
+        )
         resp = requests.put(
             f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}",
             json=payload,

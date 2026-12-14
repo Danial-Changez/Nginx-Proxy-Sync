@@ -7,7 +7,7 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
 1. On start it logs in to NPM (up to 30 attempts, 5 seconds apart), looks up the certificate named by `NPM_DEFAULT_CERT_NAME`, and writes any existing proxy hosts to `/data/npm-backup-<timestamp>.json` and `/data/npm-backup-latest.json`.
 2. It runs a full sync, then repeats it every `NPM_SYNC_INTERVAL` seconds:
    - a discovered service whose domain has no proxy host gets one;
-   - a managed host whose forward host, port or scheme no longer matches its service is updated;
+   - a managed host whose forward host, port, scheme or [auth snippet](#auth-snippets) no longer matches its service is updated;
    - with `NPM_DELETE_ORPHANS=true`, a managed host whose service is gone is deleted. If any source fails to answer, nothing is deleted that cycle, since its services are unknown rather than gone.
 3. Between syncs it follows Docker events. When a labelled container starts, stops or dies, it waits 2 seconds and runs a full sync early, so a burst of events (a stop followed by a die, a restart) leads to one sync. Every sync runs on the same thread, so two never overlap. A stopped container's host is only deleted by that sync, and only with `NPM_DELETE_ORPHANS=true`.
 
@@ -28,8 +28,18 @@ When `PIHOLE_URL` and `PIHOLE_PASSWORD` are set, each sync also gives every disc
 | `npm.port` | detected | Forward port. Detected from the exposed ports: the only one, or else the lowest that is not 22 or 443. A container with no exposed port and no label is skipped. |
 | `npm.scheme` | `NPM_DEFAULT_SCHEME` | Forward scheme |
 | `npm.forward_host` | detected | Forward address. Detected as the container name if the container is on `NPM_NETWORK`, otherwise its IP address. |
+| `npm.auth` | none | Name of an [auth snippet](#auth-snippets) to write into the host's advanced config |
 
-TrueNAS apps need no labels: each app in state `RUNNING` is proxied as `<app name>.<NPM_DOMAIN>`, forwarding to the host of `TRUENAS_URL` on the app's first TCP port published on `0.0.0.0`.
+TrueNAS apps need no labels: each app in state `RUNNING` is proxied as `<app name>.<NPM_DOMAIN>`, forwarding to the host of `TRUENAS_URL` on the app's first TCP port published on `0.0.0.0`. `NPM_TRUENAS_AUTH` gives them auth snippets.
+
+## Auth snippets
+
+An auth snippet is a file of NPM advanced config, such as forward-auth directives, that a host asks for by name. The advanced config of a managed host holds only the marker followed by its snippet, so text typed into that field in NPM's UI is replaced on the next sync. Put such config in a snippet instead.
+
+- Save each snippet as `<name>.conf` in `NPM_AUTH_DIR`, for example by mounting a folder there. Names use only `a-z`, `0-9` and `-`.
+- Docker containers pick one with the `npm.auth` label. TrueNAS apps pick one through `NPM_TRUENAS_AUTH`.
+- Snippets are read on every sync, so adding, changing or removing one updates its hosts on the next sync.
+- A host whose snippet is missing or badly named is skipped and logged: it is not created, and an existing host keeps its current config. A protected app never goes live unprotected.
 
 ## Configuration
 
@@ -49,6 +59,8 @@ All configuration is read from environment variables at start-up.
 | `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL); TLS certificates are not verified. |
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
+| `NPM_TRUENAS_AUTH` | empty | Auth snippets for TrueNAS apps, as comma-separated `app=snippet` pairs, e.g. `sonarr=forward-auth,radarr=forward-auth` |
+| `NPM_AUTH_DIR` | `/config/auth` | Folder holding the auth snippets |
 | `PIHOLE_URL` | empty | Pi-hole base URL. DNS sync runs when this and `PIHOLE_PASSWORD` are set. |
 | `PIHOLE_PASSWORD` | empty | Pi-hole password |
 | `NPM_IP` | empty | Address the Pi-hole records point at; set it when DNS sync is on |

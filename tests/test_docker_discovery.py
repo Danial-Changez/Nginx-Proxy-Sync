@@ -74,6 +74,7 @@ def test_labels_override_defaults():
         "npm.port": "9000",
         "npm.scheme": "https",
         "npm.forward_host": "10.0.0.5",
+        "npm.auth": "gate",
     }
 
     assert discovery([container("whoami", labels)]).discover() == [
@@ -82,6 +83,7 @@ def test_labels_override_defaults():
             port="9000",
             forward_host="10.0.0.5",
             scheme="https",
+            auth="gate",
         )
     ]
 

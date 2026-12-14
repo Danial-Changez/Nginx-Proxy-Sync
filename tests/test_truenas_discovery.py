@@ -1,9 +1,13 @@
 """TrueNAS app discovery against a faked JSON-RPC websocket."""
 
+import importlib
 import json
+import os
+from unittest import mock
 
 import pytest
 
+from nginx_proxy_sync import config
 from nginx_proxy_sync.discovery import TrueNASDiscovery
 from nginx_proxy_sync.discovery import truenas as truenas_discovery
 from nginx_proxy_sync.models import ProxyTarget
@@ -45,6 +49,7 @@ def connect(monkeypatch):
     monkeypatch.setattr(truenas_discovery, "TRUENAS_SKIP_APPS", {"glances"})
     monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", "example.test")
     monkeypatch.setattr(truenas_discovery, "DEFAULT_SCHEME", "http")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_AUTH", {"sonarr": "gate"})
     urls = []
 
     def connect(*replies):
@@ -75,6 +80,7 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
             port="30080",
             forward_host="nas.example.test",
             scheme="http",
+            auth="gate",
         )
     ]
     assert urls == ["wss://nas.example.test/api/current"]
@@ -109,3 +115,12 @@ def test_an_unreachable_truenas_raises(connect, monkeypatch):
 
     with pytest.raises(ConnectionRefusedError):
         TrueNASDiscovery().discover()
+
+
+def test_auth_pairs_are_read_from_the_environment():
+    pairs = {"NPM_TRUENAS_AUTH": " sonarr=gate-arr , glances=gate,"}
+    with mock.patch.dict(os.environ, pairs):
+        parsed = importlib.reload(config).TRUENAS_AUTH
+    importlib.reload(config)
+
+    assert parsed == {"sonarr": "gate-arr", "glances": "gate"}

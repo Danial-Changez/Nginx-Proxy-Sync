@@ -11,6 +11,7 @@ from nginx_proxy_sync.config import (
     DEFAULT_SCHEME,
     NPM_DOMAIN,
     TRUENAS_API_KEY,
+    TRUENAS_AUTH,
     TRUENAS_SKIP_APPS,
     TRUENAS_URL,
 )
@@ -48,6 +49,7 @@ class TrueNASDiscovery(DiscoverySource):
                     port=str(port),
                     forward_host=truenas_ip,
                     scheme=DEFAULT_SCHEME,
+                    auth=TRUENAS_AUTH.get(name, ""),
                 )
             )
 
