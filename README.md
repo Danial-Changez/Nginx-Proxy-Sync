@@ -66,7 +66,7 @@ Set `NPM_HOSTS_FILE` to the path of a JSON file to proxy services that are neith
 | `scheme` | no | `http` or `https`. Defaults to `NPM_DEFAULT_SCHEME`. |
 | `auth` | no | Name of an [auth snippet](#auth-snippets) |
 
-- A domain in the file that Docker or TrueNAS also discovers uses the file's entry, and every sync logs a warning naming it. To move an app, add it to the file first, then remove it from where it was discovered.
+- A domain in the file that Docker or TrueNAS also discovers uses the file's entry, and every sync logs a warning naming it. If the discovered target had an auth snippet and the entry has none, the warning says the snippet is dropped. To move an app, add it to the file first, then remove it from where it was discovered.
 - If the file is missing, unreadable or invalid (not a JSON array, a missing or unknown field, a wrong type, a bad port or scheme, a domain listed twice), the sync logs an error and changes nothing that cycle: no proxy host is created, updated or deleted and Pi-hole is left alone, whatever `NPM_DELETE_ORPHANS` is set to. A failing Docker or TrueNAS source only stops deletions, but a broken file stops everything, because without its overrides a sync would push the discovered targets back onto the overridden hosts.
 - Mount the folder that holds the file rather than the file itself. Editors that save by replacing the file leave a single-file mount showing the old copy.
 

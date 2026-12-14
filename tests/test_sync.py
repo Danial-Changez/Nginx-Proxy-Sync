@@ -370,6 +370,21 @@ def test_static_host_overrides_discovered_and_warns_once_per_sync(
     ] * 2
 
 
+def test_static_host_without_auth_warns_that_it_drops_the_gate(
+    tmp_path, monkeypatch, caplog
+):
+    entry = {"host": APP.host, "forward_host": "192.0.2.10", "port": 8080}
+    hosts_file(tmp_path, monkeypatch, [entry])
+
+    SyncEngine(FakeNPM(), [StaticSource(replace(APP, auth="gate"))]).sync()
+
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert warning.getMessage() == (
+        "Static host app.example.test overrides a discovered target and drops "
+        "its auth snippet 'gate'"
+    )
+
+
 @pytest.mark.parametrize(
     "content",
     [None, "[{", [{"host": APP.host, "forward_host": "192.0.2.10", "port": 0}]],

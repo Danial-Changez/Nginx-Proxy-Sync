@@ -61,7 +61,15 @@ class SyncEngine:
             for target in targets:
                 desired[target.host] = target
         for target in static:
-            if target.host in desired:
+            found = desired.get(target.host)
+            if found and found.auth and not target.auth:
+                log.warning(
+                    "Static host %s overrides a discovered target and drops its "
+                    "auth snippet %r",
+                    target.host,
+                    found.auth,
+                )
+            elif found:
                 log.warning("Static host %s overrides a discovered target", target.host)
             desired[target.host] = target
         return desired, complete
