@@ -26,6 +26,7 @@ class NPMClient:
         resp = requests.post(
             f"{NPM_URL}/api/tokens",
             json={"identity": NPM_EMAIL, "secret": NPM_PASSWORD},
+            timeout=10,
         )
         resp.raise_for_status()
         self._token = resp.json()["token"]
@@ -43,7 +44,7 @@ class NPMClient:
             return
 
         resp = requests.get(
-            f"{NPM_URL}/api/nginx/certificates", headers=self._headers()
+            f"{NPM_URL}/api/nginx/certificates", headers=self._headers(), timeout=10
         )
         resp.raise_for_status()
 
@@ -71,7 +72,9 @@ class NPMClient:
         )
 
     def list_hosts(self):
-        resp = requests.get(f"{NPM_URL}/api/nginx/proxy-hosts", headers=self._headers())
+        resp = requests.get(
+            f"{NPM_URL}/api/nginx/proxy-hosts", headers=self._headers(), timeout=10
+        )
         resp.raise_for_status()
         return resp.json()
 
@@ -101,6 +104,7 @@ class NPMClient:
             f"{NPM_URL}/api/nginx/proxy-hosts",
             json=payload,
             headers=self._headers(),
+            timeout=10,
         )
         resp.raise_for_status()
         log.info(
@@ -118,6 +122,7 @@ class NPMClient:
             f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}",
             json=payload,
             headers=self._headers(),
+            timeout=10,
         )
         resp.raise_for_status()
         log.info(
@@ -133,6 +138,7 @@ class NPMClient:
         resp = requests.delete(
             f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}",
             headers=self._headers(),
+            timeout=10,
         )
         resp.raise_for_status()
         log.info("Deleted proxy host: %s (id=%s)", domain, host_id)
