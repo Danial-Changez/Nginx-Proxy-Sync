@@ -1,6 +1,6 @@
 # Nginx Proxy Sync
 
-Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-manager) (NPM) proxy hosts, and optionally Pi-hole local DNS records, in step with the services that are actually running. It discovers Docker containers by label and TrueNAS apps through the TrueNAS API, then creates, updates and deletes proxy hosts through the NPM REST API.
+Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-manager) (NPM) proxy hosts, and optionally Pi-hole local DNS records, in step with the services that are actually running. It discovers Docker containers by label and TrueNAS apps through the TrueNAS JSON-RPC API, then creates, updates and deletes proxy hosts through the NPM REST API.
 
 ## How it works
 
@@ -46,7 +46,7 @@ All configuration is read from environment variables at start-up.
 | `NPM_NETWORK` | empty | Docker network shared with NPM; containers on it are forwarded by name instead of IP |
 | `NPM_DELETE_ORPHANS` | `false` | `true` deletes managed hosts whose service is gone during a sync |
 | `NPM_SYNC_INTERVAL` | `60` | Seconds between syncs |
-| `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. TLS certificates are not verified for this request. |
+| `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL); TLS certificates are not verified. |
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
 | `PIHOLE_URL` | empty | Pi-hole base URL. DNS sync runs when this and `PIHOLE_PASSWORD` are set. |

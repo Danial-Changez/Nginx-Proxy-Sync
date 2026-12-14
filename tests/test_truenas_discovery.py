@@ -1,0 +1,111 @@
+"""TrueNAS app discovery against a faked JSON-RPC websocket."""
+
+import json
+
+import pytest
+
+from nginx_proxy_sync.discovery import TrueNASDiscovery
+from nginx_proxy_sync.discovery import truenas as truenas_discovery
+from nginx_proxy_sync.models import ProxyTarget
+
+
+def app(name, state="RUNNING", host_ip="0.0.0.0"):
+    ports = [
+        {"protocol": "tcp", "host_ports": [{"host_ip": host_ip, "host_port": 30080}]}
+    ]
+    return {"name": name, "state": state, "active_workloads": {"used_ports": ports}}
+
+
+class FakeSocket:
+    """Answers each request with the next scripted reply, after an unrelated message."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.inbox = []
+        self.methods = []
+        self.closed = False
+
+    def send(self, data):
+        request = json.loads(data)
+        self.methods.append(request["method"])
+        self.inbox += [{"msg": "ping"}, {"id": request["id"], **self.replies.pop(0)}]
+
+    def recv(self):
+        return json.dumps(self.inbox.pop(0))
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def connect(monkeypatch):
+    """Point discovery at a fake TrueNAS that sends the given replies in order."""
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_URL", "https://nas.example.test")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_API_KEY", "unused")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_SKIP_APPS", {"glances"})
+    monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", "example.test")
+    monkeypatch.setattr(truenas_discovery, "DEFAULT_SCHEME", "http")
+    urls = []
+
+    def connect(*replies):
+        sock = FakeSocket(replies)
+
+        def create_connection(url, **kwargs):
+            urls.append(url)
+            return sock
+
+        monkeypatch.setattr(truenas_discovery, "create_connection", create_connection)
+        return sock, urls
+
+    return connect
+
+
+def test_running_apps_with_a_published_port_are_discovered(connect):
+    apps = [
+        app("sonarr"),
+        app("glances"),
+        app("stopped", state="STOPPED"),
+        app("loopback", host_ip="127.0.0.1"),
+    ]
+    sock, urls = connect({"result": True}, {"result": apps})
+
+    assert TrueNASDiscovery().discover() == [
+        ProxyTarget(
+            host="sonarr.example.test",
+            port="30080",
+            forward_host="nas.example.test",
+            scheme="http",
+        )
+    ]
+    assert urls == ["wss://nas.example.test/api/current"]
+    assert sock.methods == ["auth.login_with_api_key", "app.query"]
+    assert sock.closed
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        [{"result": False}],
+        [{"error": {"message": "invalid key"}}],
+        [{"result": True}, {"error": {"message": "denied"}}],
+        [{"result": True}, {"result": None}],
+    ],
+    ids=["login-rejected", "login-error", "query-error", "query-not-a-list"],
+)
+def test_a_failed_query_raises_instead_of_returning_no_apps(connect, replies):
+    sock, _ = connect(*replies)
+
+    with pytest.raises(RuntimeError):
+        TrueNASDiscovery().discover()
+    assert sock.closed
+
+
+def test_an_unreachable_truenas_raises(connect, monkeypatch):
+    def refuse(url, **kwargs):
+        raise ConnectionRefusedError(url)
+
+    connect()
+    monkeypatch.setattr(truenas_discovery, "create_connection", refuse)
+
+    with pytest.raises(ConnectionRefusedError):
+        TrueNASDiscovery().discover()
