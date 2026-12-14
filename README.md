@@ -4,7 +4,7 @@ Keeps [Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-man
 
 ## How it works
 
-1. On start it logs in to NPM (up to 30 attempts, 5 seconds apart), looks up the certificate named by `NPM_DEFAULT_CERT_NAME`, and writes any existing proxy hosts to `/data/npm-backup-<timestamp>.json` and `/data/npm-backup-latest.json`.
+1. On start it logs in to NPM (up to 30 attempts, 5 seconds apart), looks up the certificate named by `NPM_DEFAULT_CERT_NAME`, and writes any existing proxy hosts to `/data/npm-backup-<timestamp>.json` and `/data/npm-backup-latest.json`, keeping the newest 10 timestamped backups.
 2. It runs a full sync, then repeats it every `NPM_SYNC_INTERVAL` seconds:
    - a discovered service whose domain has no proxy host gets one;
    - a managed host whose forward host, port, scheme or [auth snippet](#auth-snippets) no longer matches its service is updated;

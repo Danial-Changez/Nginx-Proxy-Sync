@@ -33,6 +33,9 @@ from nginx_proxy_sync.sync import SyncEngine
 
 log = logging.getLogger("nginx-proxy-sync")
 
+BACKUP_DIR = "/data"
+BACKUP_KEEP = 10
+
 
 def backup_hosts(npm: NPMClient):
     """Save a snapshot of all proxy hosts to /data/npm-backup-latest.json."""
@@ -41,15 +44,29 @@ def backup_hosts(npm: NPMClient):
         log.info("No proxy hosts to backup")
         return hosts
 
-    os.makedirs("/data", exist_ok=True)
-    # Timestamped copy + latest symlink-style overwrite
-    ts_file = f"/data/npm-backup-{int(time.time())}.json"
-    latest_file = "/data/npm-backup-latest.json"
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    ts_file = f"{BACKUP_DIR}/npm-backup-{int(time.time())}.json"
+    latest_file = f"{BACKUP_DIR}/npm-backup-latest.json"
     for path in (ts_file, latest_file):
         with open(path, "w") as f:
             json.dump(hosts, f, indent=2)
     log.info("Backed up %d hosts to %s", len(hosts), ts_file)
+    _prune_backups()
     return hosts
+
+
+def _prune_backups():
+    """Keep only the newest BACKUP_KEEP timestamped backups."""
+    backups = sorted(
+        name
+        for name in os.listdir(BACKUP_DIR)
+        if name.startswith("npm-backup-") and name != "npm-backup-latest.json"
+    )
+    for name in backups[:-BACKUP_KEEP]:
+        try:
+            os.remove(os.path.join(BACKUP_DIR, name))
+        except OSError as e:
+            log.warning("Could not prune old backup %s: %s", name, e)
 
 
 def backup_and_purge(npm: NPMClient):
