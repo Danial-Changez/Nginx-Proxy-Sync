@@ -4,15 +4,16 @@ Auto-discovers services and manages Nginx Proxy Manager proxy hosts from:
 
   1. Docker containers with the label  npm.enable: "true"
   2. TrueNAS apps discovered via the TrueNAS API
+  3. Entries in the JSON file named by NPM_HOSTS_FILE, which win over 1 and 2
 
-Anything else (remote VMs, host-network services) should be added
-manually via the NPM UI. Syncing never modifies entries it did not create.
+Syncing never modifies entries it did not create.
 
 Per-service label overrides:
   npm.host         custom domain (overrides auto-derived name)
   npm.port         forward port  (overrides auto-detected port)
   npm.scheme       forward scheme (overrides NPM_DEFAULT_SCHEME)
   npm.forward_host forward IP    (overrides container IP detection)
+  npm.auth         auth snippet  (written into the host's advanced config)
 """
 
 import argparse
@@ -24,17 +25,16 @@ import threading
 import time
 
 import docker
-import urllib3
 
 from nginx_proxy_sync.clients import NPMClient, PiholeClient
 from nginx_proxy_sync.config import NPM_DOMAIN, SYNC_INTERVAL
 from nginx_proxy_sync.discovery import DockerDiscovery, TrueNASDiscovery
 from nginx_proxy_sync.sync import SyncEngine
 
-# Suppress warnings from TrueNAS self-signed cert requests
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 log = logging.getLogger("nginx-proxy-sync")
+
+BACKUP_DIR = "/data"
+BACKUP_KEEP = 10
 
 
 def backup_hosts(npm: NPMClient):
@@ -44,15 +44,29 @@ def backup_hosts(npm: NPMClient):
         log.info("No proxy hosts to backup")
         return hosts
 
-    os.makedirs("/data", exist_ok=True)
-    # Timestamped copy + latest symlink-style overwrite
-    ts_file = f"/data/npm-backup-{int(time.time())}.json"
-    latest_file = "/data/npm-backup-latest.json"
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    ts_file = f"{BACKUP_DIR}/npm-backup-{int(time.time())}.json"
+    latest_file = f"{BACKUP_DIR}/npm-backup-latest.json"
     for path in (ts_file, latest_file):
         with open(path, "w") as f:
             json.dump(hosts, f, indent=2)
     log.info("Backed up %d hosts to %s", len(hosts), ts_file)
+    _prune_backups()
     return hosts
+
+
+def _prune_backups():
+    """Keep only the newest BACKUP_KEEP timestamped backups."""
+    backups = sorted(
+        name
+        for name in os.listdir(BACKUP_DIR)
+        if name.startswith("npm-backup-") and name != "npm-backup-latest.json"
+    )
+    for name in backups[:-BACKUP_KEEP]:
+        try:
+            os.remove(os.path.join(BACKUP_DIR, name))
+        except OSError as e:
+            log.warning("Could not prune old backup %s: %s", name, e)
 
 
 def backup_and_purge(npm: NPMClient):
@@ -69,6 +83,18 @@ def backup_and_purge(npm: NPMClient):
             log.error("Failed to delete %s: %s", domains, e)
 
     log.info("Purge complete")
+
+
+def sync_loop(engine, sync_requested, interval):
+    """Sync now, then every `interval` seconds or 2 seconds after a request."""
+    while True:
+        try:
+            engine.sync()
+        except Exception as e:
+            log.error("Sync error: %s", e)
+        if sync_requested.wait(timeout=interval):
+            time.sleep(2)
+            sync_requested.clear()
 
 
 def main():
@@ -113,28 +139,16 @@ def main():
     docker_disc = DockerDiscovery(client)
     sources = [docker_disc, TrueNASDiscovery()]
     engine = SyncEngine(npm, sources, pihole=pihole if pihole.enabled else None)
+    sync_requested = threading.Event()
 
-    engine.sync()
-
-    def periodic_sync():
-        while True:
-            time.sleep(SYNC_INTERVAL)
-            try:
-                log.info("Running periodic sync")
-                engine.sync()
-            except Exception as e:
-                log.error("Periodic sync error: %s", e)
-
-    sync_thread = threading.Thread(target=periodic_sync, daemon=True)
-    sync_thread.start()
+    threading.Thread(
+        target=sync_loop, args=(engine, sync_requested, SYNC_INTERVAL), daemon=True
+    ).start()
     log.info("Periodic sync every %ds", SYNC_INTERVAL)
 
     while True:
         try:
-            docker_disc.watch_events(
-                on_start=engine.handle_start,
-                on_stop=engine.handle_stop,
-            )
+            docker_disc.watch_events(on_change=sync_requested.set)
         except Exception as e:
             log.error("Event watch error: %s, restarting in 10s...", e)
             time.sleep(10)

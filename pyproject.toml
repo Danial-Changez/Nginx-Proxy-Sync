@@ -13,7 +13,8 @@ dependencies = [
     # docker < 7.1 is incompatible with requests >= 2.32.
     "docker>=7.1",
     "requests>=2.32",
-    "urllib3>=1.26",
+    # TrueNAS 26.04 removed the REST API; apps are queried over its JSON-RPC websocket.
+    "websocket-client>=1.0",
 ]
 
 [project.optional-dependencies]

@@ -1,7 +1,6 @@
 """Discover proxy targets from local Docker containers via labels."""
 
 import logging
-import time
 
 from nginx_proxy_sync.config import DEFAULT_SCHEME, NPM_DOMAIN, NPM_NETWORK
 from nginx_proxy_sync.discovery.base import DiscoverySource
@@ -23,38 +22,21 @@ class DockerDiscovery(DiscoverySource):
                 results.append(target)
         return results
 
-    def watch_events(self, on_start, on_stop):
-        """Block on Docker events, calling back as npm-enabled containers start/stop."""
+    def watch_events(self, on_change):
+        """Block on Docker events, calling on_change when an npm-enabled container
+        starts, stops or dies."""
         log.info("Watching Docker events...")
         for event in self.client.events(decode=True):
-            status = event.get("status")
-            if status not in ("start", "stop", "die"):
+            action = event.get("Action")
+            if action not in ("start", "stop", "die"):
                 continue
 
             actor = event.get("Actor", {}).get("Attributes", {})
             if actor.get("npm.enable", "").lower() != "true":
                 continue
 
-            container_id = event.get("id", "")[:12]
-            name = actor.get("name", container_id)
-            log.info("Event: %s %s", status, name)
-
-            if status == "start":
-                time.sleep(2)
-                try:
-                    container = self.client.containers.get(container_id)
-                    target = self._resolve(container)
-                    if target:
-                        on_start(target)
-                except Exception as e:
-                    log.error("Error handling start for %s: %s", name, e)
-
-            elif status in ("stop", "die"):
-                domain = actor.get("npm.host") or f"{name}.{NPM_DOMAIN}"
-                try:
-                    on_stop(domain)
-                except Exception as e:
-                    log.error("Error handling stop for %s: %s", name, e)
+            log.info("Event: %s %s", action, actor.get("name"))
+            on_change()
 
     def _resolve(self, container) -> ProxyTarget | None:
         """Build proxy target from container labels + defaults."""
@@ -79,6 +61,7 @@ class DockerDiscovery(DiscoverySource):
             port=port,
             forward_host=forward_host,
             scheme=scheme,
+            auth=labels.get("npm.auth", ""),
         )
 
     @staticmethod

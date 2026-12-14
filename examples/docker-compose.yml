@@ -22,6 +22,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./data:/data
+      - ./config:/config:ro
     networks:
       - proxy-net
     depends_on:
