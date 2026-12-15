@@ -20,7 +20,18 @@ HOSTS_FILE = os.environ.get("NPM_HOSTS_FILE", "")
 DELETE_ORPHANS = os.environ.get("NPM_DELETE_ORPHANS", "false").lower() == "true"
 
 TRUENAS_URL = os.environ.get("TRUENAS_URL", "")
-TRUENAS_API_KEY = os.environ.get("TRUENAS_API_KEY", "")
+
+
+def _env_or_file(name):
+    """NAME, or the contents of the file that NAME_FILE names (a Compose secret)."""
+    path = os.environ.get(f"{name}_FILE")
+    if not path:
+        return os.environ.get(name, "")
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+TRUENAS_API_KEY = _env_or_file("TRUENAS_API_KEY")
 TRUENAS_SKIP_APPS = set(
     filter(None, os.environ.get("TRUENAS_SKIP_APPS", "glances").split(","))
 )

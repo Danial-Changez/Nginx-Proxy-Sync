@@ -90,6 +90,7 @@ All configuration is read from environment variables at start-up.
 | `NPM_HOSTS_FILE` | empty | Path of the [static hosts file](#static-hosts-file). Empty turns it off. |
 | `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL); TLS certificates are not verified. |
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
+| `TRUENAS_API_KEY_FILE` | empty | File holding the TrueNAS API key, such as a Compose secret. Wins over `TRUENAS_API_KEY` |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
 | `NPM_TRUENAS_AUTH` | empty | Auth snippets for TrueNAS apps, as comma-separated `app=snippet` pairs, e.g. `sonarr=forward-auth,radarr=forward-auth` |
 | `NPM_AUTH_DIR` | `/config/auth` | Folder holding the auth snippets |
