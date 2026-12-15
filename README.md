@@ -127,7 +127,9 @@ ruff check .
 pytest
 ```
 
-The tests replace the NPM, Pi-hole and Docker clients with fakes, so they need neither a network nor a Docker daemon. CI runs the same three commands plus a Docker build on every push and pull request.
+The tests replace the NPM, Pi-hole and Docker clients with fakes, so they need neither a network nor a Docker daemon. CI runs the same three commands on every push and pull request. On main, the image workflow runs them first and
+publishes `ghcr.io/danial-changez/nginx-proxy-sync:1.<run>.<attempt>` only if they pass. Pull requests that touch the
+image build it without pushing.
 
 ```
 nginx_proxy_sync/
