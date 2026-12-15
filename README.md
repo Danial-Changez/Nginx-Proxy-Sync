@@ -37,7 +37,7 @@ After adding records, it flushes Pi-hole's DNS cache by running `pihole reloaddn
 
 TrueNAS apps need no labels: each app in state `RUNNING` is proxied as `<app name>.<NPM_DOMAIN>`, forwarding to `TRUENAS_FORWARD_HOST` (default: the host of `TRUENAS_URL`) on the app's first TCP port published on `0.0.0.0`. `NPM_TRUENAS_AUTH` gives them auth snippets.
 
-While TrueNAS starts, its sync pass is held: nothing is deleted while Docker on TrueNAS is not `RUNNING` or any app is `DEPLOYING`, and for `TRUENAS_SETTLE_SECONDS` after, so a reboot does not drop the hosts of apps that are still coming up. The hold ends after four settle windows even if an app never turns healthy, and the sync then uses the apps as they are.
+While TrueNAS starts or stops, its sync pass is held: nothing is deleted, and no TrueNAS host is added, while TrueNAS is unreachable, Docker on TrueNAS is not `RUNNING`, or any app is `DEPLOYING` or `STOPPING`, and for `TRUENAS_SETTLE_SECONDS` after. Each start of nginx-proxy-sync also begins with one hold. So a reboot does not drop the hosts of apps that are still coming up. Once Docker runs, the hold ends after four settle windows even if an app never turns healthy, and the sync then uses the apps as they are. A failed TrueNAS call restarts that count.
 
 ## Auth snippets
 
@@ -95,7 +95,7 @@ All configuration is read from environment variables at start-up.
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
 | `TRUENAS_API_KEY_FILE` | empty | File holding the TrueNAS API key, such as a Compose secret. Wins over `TRUENAS_API_KEY` |
 | `TRUENAS_VERIFY_TLS` | `false` | Check the TLS certificate of `TRUENAS_URL`. Turn it on when the URL has a trusted certificate, such as TrueNAS reached through NPM |
-| `TRUENAS_SETTLE_SECONDS` | `300` | How long after TrueNAS last looked like it was starting the sync keeps holding deletes |
+| `TRUENAS_SETTLE_SECONDS` | `300` | How long after TrueNAS last looked like it was starting or stopping the sync keeps holding |
 | `TRUENAS_FORWARD_HOST` | host of `TRUENAS_URL` | Host NPM forwards TrueNAS apps to. Set it when `TRUENAS_URL` is not TrueNAS itself, such as a proxy |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
 | `NPM_TRUENAS_AUTH` | empty | Auth snippets for TrueNAS apps, as comma-separated `app=snippet` pairs, e.g. `sonarr=forward-auth,radarr=forward-auth` |

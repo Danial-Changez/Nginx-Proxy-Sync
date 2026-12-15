@@ -27,8 +27,8 @@ log = logging.getLogger("nginx-proxy-sync")
 
 class TrueNASDiscovery(DiscoverySource):
     def __init__(self):
-        self._unsettled_since = None
-        self._last_unsettled = None
+        # A power cut restarts NPS with TrueNAS, so a fresh start may land mid-boot
+        self._unsettled_since = self._last_unsettled = time.monotonic()
 
     def discover(self) -> list[ProxyTarget]:
         """Query TrueNAS and return proxy targets for running apps.
@@ -41,7 +41,11 @@ class TrueNASDiscovery(DiscoverySource):
 
         forward_host = TRUENAS_FORWARD_HOST or urlparse(TRUENAS_URL).hostname
 
-        docker_status, apps = self._rpc_apps()
+        try:
+            docker_status, apps = self._rpc_apps()
+        except Exception:
+            self._unsettled_since = self._last_unsettled = time.monotonic()
+            raise
         apps = [app for app in apps if app.get("name", "") not in TRUENAS_SKIP_APPS]
         self._hold_while_settling(docker_status, apps)
 
@@ -72,11 +76,14 @@ class TrueNASDiscovery(DiscoverySource):
         """Raise while TrueNAS starts and for a settle window after, to keep its hosts.
 
         A boot shows Docker down, an empty app list, then apps deploying one by one.
-        The hold is capped so one app that never turns healthy cannot block deletes.
+        Once Docker runs, the hold is capped so one app that never turns healthy cannot
+        block deletes.
         """
         now = time.monotonic()
-        deploying = [a["name"] for a in apps if a.get("state") == "DEPLOYING"]
-        if docker_status != "RUNNING" or deploying:
+        changing = [
+            a["name"] for a in apps if a.get("state") in ("DEPLOYING", "STOPPING")
+        ]
+        if docker_status != "RUNNING" or changing:
             self._last_unsettled = now
             if self._unsettled_since is None:
                 self._unsettled_since = now
@@ -85,17 +92,16 @@ class TrueNASDiscovery(DiscoverySource):
         if now - self._last_unsettled >= TRUENAS_SETTLE_SECONDS:
             self._unsettled_since = self._last_unsettled = None
             return
-        if now - self._unsettled_since >= 4 * TRUENAS_SETTLE_SECONDS:
+        capped = now - self._unsettled_since >= 4 * TRUENAS_SETTLE_SECONDS
+        if capped and docker_status == "RUNNING":
             log.warning(
-                "TrueNAS still looks unsettled (Docker %s, deploying: %s); "
-                "syncing its apps as they are",
-                docker_status,
-                ", ".join(deploying) or "none",
+                "TrueNAS apps still changing (%s); syncing its apps as they are",
+                ", ".join(changing) or "none",
             )
             return
         raise RuntimeError(
-            f"TrueNAS is settling (Docker {docker_status}, deploying: "
-            f"{', '.join(deploying) or 'none'}), so nothing is deleted this cycle"
+            f"TrueNAS is settling (Docker {docker_status}, changing: "
+            f"{', '.join(changing) or 'none'}), so nothing is deleted this cycle"
         )
 
     @staticmethod

@@ -54,7 +54,7 @@ def connect(monkeypatch):
     monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", "example.test")
     monkeypatch.setattr(truenas_discovery, "DEFAULT_SCHEME", "http")
     monkeypatch.setattr(truenas_discovery, "TRUENAS_AUTH", {"sonarr": "gate"})
-    monkeypatch.setattr(truenas_discovery, "TRUENAS_SETTLE_SECONDS", 300)
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_SETTLE_SECONDS", 0)
     urls = []
 
     def connect(*replies):
@@ -101,7 +101,14 @@ def docker(status):
 def clock(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(truenas_discovery.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_SETTLE_SECONDS", 300)
     return now
+
+
+def settled(clock):
+    discovery = TrueNASDiscovery()
+    clock[0] += 300
+    return discovery
 
 
 def discover_at(discovery, connect, docker_reply, apps):
@@ -132,7 +139,11 @@ def test_an_app_that_never_settles_stops_holding_after_four_windows(connect, clo
     with pytest.raises(RuntimeError):
         discover_at(discovery, connect, DOCKER_UP, stuck)
 
-    clock[0] += 4 * 300
+    clock[0] += 4 * 300 - 1
+    with pytest.raises(RuntimeError):
+        discover_at(discovery, connect, DOCKER_UP, stuck)
+
+    clock[0] += 1
     [target] = discover_at(discovery, connect, DOCKER_UP, stuck)
     assert target.host == "sonarr.example.test"
 
@@ -140,15 +151,64 @@ def test_an_app_that_never_settles_stops_holding_after_four_windows(connect, clo
 def test_a_skipped_app_that_is_deploying_does_not_hold(connect, clock):
     apps = [app("sonarr"), app("glances", state="DEPLOYING")]
 
-    [target] = discover_at(TrueNASDiscovery(), connect, DOCKER_UP, apps)
+    [target] = discover_at(settled(clock), connect, DOCKER_UP, apps)
     assert target.host == "sonarr.example.test"
 
 
 def test_a_settled_truenas_with_a_stopped_app_drops_only_that_app(connect, clock):
     apps = [app("sonarr"), app("radarr", state="STOPPED"), app("x", state="CRASHED")]
 
-    [target] = discover_at(TrueNASDiscovery(), connect, DOCKER_UP, apps)
+    [target] = discover_at(settled(clock), connect, DOCKER_UP, apps)
     assert target.host == "sonarr.example.test"
+
+
+def test_a_fresh_start_holds_deletes_for_one_window(connect, clock):
+    discovery = TrueNASDiscovery()
+    with pytest.raises(RuntimeError, match="settling"):
+        discover_at(discovery, connect, DOCKER_UP, [])
+
+    clock[0] += 300
+    assert discover_at(discovery, connect, DOCKER_UP, []) == []
+
+
+def test_a_stopping_app_holds_deletes_while_truenas_shuts_down(connect, clock):
+    discovery = settled(clock)
+    stopping = [app("sonarr", state="STOPPING"), app("radarr", state="STOPPED")]
+    with pytest.raises(RuntimeError, match="sonarr"):
+        discover_at(discovery, connect, DOCKER_UP, stopping)
+
+
+def test_docker_down_holds_past_the_cap(connect, clock):
+    discovery = settled(clock)
+    for _ in range(30):
+        with pytest.raises(RuntimeError, match="FAILED"):
+            discover_at(discovery, connect, docker("FAILED"), [])
+        clock[0] += 60
+
+
+def test_a_long_unreachable_truenas_holds_deletes_after_it_returns(
+    connect, clock, monkeypatch
+):
+    discovery = TrueNASDiscovery()
+    connect()
+
+    def refuse(url, **kwargs):
+        raise ConnectionRefusedError(url)
+
+    monkeypatch.setattr(truenas_discovery, "create_connection", refuse)
+    for _ in range(30):
+        clock[0] += 60
+        with pytest.raises(ConnectionRefusedError):
+            discovery.discover()
+
+    stopped = [app("sonarr", state="STOPPED")]
+    for _ in range(4):
+        clock[0] += 60
+        with pytest.raises(RuntimeError, match="settling"):
+            discover_at(discovery, connect, DOCKER_UP, stopped)
+
+    clock[0] += 60
+    assert discover_at(discovery, connect, DOCKER_UP, stopped) == []
 
 
 def test_forward_host_and_tls_check_can_be_set(connect, monkeypatch):

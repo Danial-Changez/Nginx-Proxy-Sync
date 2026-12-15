@@ -581,6 +581,7 @@ def truenas_with_apps(monkeypatch, *names):
     monkeypatch.setattr(
         truenas_discovery, "create_connection", lambda url, **kwargs: Socket()
     )
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_SETTLE_SECONDS", 0)
     return TrueNASDiscovery()
 
 
