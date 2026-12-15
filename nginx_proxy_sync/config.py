@@ -32,6 +32,8 @@ def _env_or_file(name):
 
 
 TRUENAS_API_KEY = _env_or_file("TRUENAS_API_KEY")
+TRUENAS_FORWARD_HOST = os.environ.get("TRUENAS_FORWARD_HOST", "")
+TRUENAS_VERIFY_TLS = os.environ.get("TRUENAS_VERIFY_TLS", "false").lower() == "true"
 TRUENAS_SKIP_APPS = set(
     filter(None, os.environ.get("TRUENAS_SKIP_APPS", "glances").split(","))
 )

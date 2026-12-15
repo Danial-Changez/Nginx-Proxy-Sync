@@ -46,6 +46,8 @@ def connect(monkeypatch):
     """Point discovery at a fake TrueNAS that sends the given replies in order."""
     monkeypatch.setattr(truenas_discovery, "TRUENAS_URL", "https://nas.example.test")
     monkeypatch.setattr(truenas_discovery, "TRUENAS_API_KEY", "unused")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_FORWARD_HOST", "")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_VERIFY_TLS", False)
     monkeypatch.setattr(truenas_discovery, "TRUENAS_SKIP_APPS", {"glances"})
     monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", "example.test")
     monkeypatch.setattr(truenas_discovery, "DEFAULT_SCHEME", "http")
@@ -56,7 +58,7 @@ def connect(monkeypatch):
         sock = FakeSocket(replies)
 
         def create_connection(url, **kwargs):
-            urls.append((url, kwargs["timeout"]))
+            urls.append((url, kwargs["timeout"], kwargs["sslopt"]))
             return sock
 
         monkeypatch.setattr(truenas_discovery, "create_connection", create_connection)
@@ -83,9 +85,20 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
             auth="gate",
         )
     ]
-    assert urls == [("wss://nas.example.test/api/current", 15)]
+    assert urls == [("wss://nas.example.test/api/current", 15, {"cert_reqs": 0})]
     assert sock.methods == ["auth.login_with_api_key", "app.query"]
     assert sock.closed
+
+
+def test_forward_host_and_tls_check_can_be_set(connect, monkeypatch):
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_FORWARD_HOST", "nas.home")
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_VERIFY_TLS", True)
+    _, urls = connect({"result": True}, {"result": [app("sonarr")]})
+
+    [target] = TrueNASDiscovery().discover()
+
+    assert target.forward_host == "nas.home"
+    assert urls == [("wss://nas.example.test/api/current", 15, {})]
 
 
 @pytest.mark.parametrize(

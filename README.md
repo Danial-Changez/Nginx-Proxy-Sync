@@ -35,7 +35,7 @@ After adding records, it flushes Pi-hole's DNS cache by running `pihole reloaddn
 | `npm.forward_host` | detected | Forward address. Detected as the container name if the container is on `NPM_NETWORK`, otherwise its IP address. |
 | `npm.auth` | none | Name of an [auth snippet](#auth-snippets) to write into the host's advanced config |
 
-TrueNAS apps need no labels: each app in state `RUNNING` is proxied as `<app name>.<NPM_DOMAIN>`, forwarding to the host of `TRUENAS_URL` on the app's first TCP port published on `0.0.0.0`. `NPM_TRUENAS_AUTH` gives them auth snippets.
+TrueNAS apps need no labels: each app in state `RUNNING` is proxied as `<app name>.<NPM_DOMAIN>`, forwarding to `TRUENAS_FORWARD_HOST` (default: the host of `TRUENAS_URL`) on the app's first TCP port published on `0.0.0.0`. `NPM_TRUENAS_AUTH` gives them auth snippets.
 
 ## Auth snippets
 
@@ -88,9 +88,11 @@ All configuration is read from environment variables at start-up.
 | `NPM_DELETE_ORPHANS` | `false` | `true` deletes managed hosts whose service is gone during a sync |
 | `NPM_SYNC_INTERVAL` | `60` | Seconds between syncs |
 | `NPM_HOSTS_FILE` | empty | Path of the [static hosts file](#static-hosts-file). Empty turns it off. |
-| `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL); TLS certificates are not verified. |
+| `TRUENAS_URL` | empty | TrueNAS base URL. Discovery runs when this and `TRUENAS_API_KEY` are set. Apps are read over the JSON-RPC websocket API at `/api/current` (`wss://` for an `https://` URL). |
 | `TRUENAS_API_KEY` | empty | TrueNAS API key |
 | `TRUENAS_API_KEY_FILE` | empty | File holding the TrueNAS API key, such as a Compose secret. Wins over `TRUENAS_API_KEY` |
+| `TRUENAS_VERIFY_TLS` | `false` | Check the TLS certificate of `TRUENAS_URL`. Turn it on when the URL has a trusted certificate, such as TrueNAS reached through NPM |
+| `TRUENAS_FORWARD_HOST` | host of `TRUENAS_URL` | Host NPM forwards TrueNAS apps to. Set it when `TRUENAS_URL` is not TrueNAS itself, such as a proxy |
 | `TRUENAS_SKIP_APPS` | `glances` | Comma-separated app names to ignore |
 | `NPM_TRUENAS_AUTH` | empty | Auth snippets for TrueNAS apps, as comma-separated `app=snippet` pairs, e.g. `sonarr=forward-auth,radarr=forward-auth` |
 | `NPM_AUTH_DIR` | `/config/auth` | Folder holding the auth snippets |

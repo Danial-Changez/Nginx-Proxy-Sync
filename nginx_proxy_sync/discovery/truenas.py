@@ -12,8 +12,10 @@ from nginx_proxy_sync.config import (
     NPM_DOMAIN,
     TRUENAS_API_KEY,
     TRUENAS_AUTH,
+    TRUENAS_FORWARD_HOST,
     TRUENAS_SKIP_APPS,
     TRUENAS_URL,
+    TRUENAS_VERIFY_TLS,
 )
 from nginx_proxy_sync.discovery.base import DiscoverySource
 from nginx_proxy_sync.models import ProxyTarget
@@ -31,7 +33,7 @@ class TrueNASDiscovery(DiscoverySource):
         if not TRUENAS_URL or not TRUENAS_API_KEY:
             return []
 
-        truenas_ip = urlparse(TRUENAS_URL).hostname
+        forward_host = TRUENAS_FORWARD_HOST or urlparse(TRUENAS_URL).hostname
 
         results = []
         for app in self._rpc_apps():
@@ -47,7 +49,7 @@ class TrueNASDiscovery(DiscoverySource):
                 ProxyTarget(
                     host=f"{name}.{NPM_DOMAIN}",
                     port=str(port),
-                    forward_host=truenas_ip,
+                    forward_host=forward_host,
                     scheme=DEFAULT_SCHEME,
                     auth=TRUENAS_AUTH.get(name, ""),
                 )
@@ -62,10 +64,9 @@ class TrueNASDiscovery(DiscoverySource):
         url = urlparse(TRUENAS_URL)
         scheme = "wss" if url.scheme == "https" else "ws"
         # TrueNAS usually serves a self-signed certificate.
+        sslopt = {} if TRUENAS_VERIFY_TLS else {"cert_reqs": ssl.CERT_NONE}
         ws = create_connection(
-            f"{scheme}://{url.netloc}/api/current",
-            timeout=15,
-            sslopt={"cert_reqs": ssl.CERT_NONE},
+            f"{scheme}://{url.netloc}/api/current", timeout=15, sslopt=sslopt
         )
         try:
             if _call(ws, 1, "auth.login_with_api_key", [TRUENAS_API_KEY]) is not True:
