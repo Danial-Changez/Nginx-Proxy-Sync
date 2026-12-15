@@ -12,6 +12,8 @@ from nginx_proxy_sync.discovery import TrueNASDiscovery
 from nginx_proxy_sync.discovery import truenas as truenas_discovery
 from nginx_proxy_sync.models import ProxyTarget
 
+DOCKER_UP = {"result": {"status": "RUNNING", "description": "running"}}
+
 
 def app(name, state="RUNNING", host_ip="0.0.0.0"):
     ports = [
@@ -52,6 +54,7 @@ def connect(monkeypatch):
     monkeypatch.setattr(truenas_discovery, "NPM_DOMAIN", "example.test")
     monkeypatch.setattr(truenas_discovery, "DEFAULT_SCHEME", "http")
     monkeypatch.setattr(truenas_discovery, "TRUENAS_AUTH", {"sonarr": "gate"})
+    monkeypatch.setattr(truenas_discovery, "TRUENAS_SETTLE_SECONDS", 300)
     urls = []
 
     def connect(*replies):
@@ -74,7 +77,7 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
         app("stopped", state="STOPPED"),
         app("loopback", host_ip="127.0.0.1"),
     ]
-    sock, urls = connect({"result": True}, {"result": apps})
+    sock, urls = connect({"result": True}, DOCKER_UP, {"result": apps})
 
     assert TrueNASDiscovery().discover() == [
         ProxyTarget(
@@ -86,14 +89,72 @@ def test_running_apps_with_a_published_port_are_discovered(connect):
         )
     ]
     assert urls == [("wss://nas.example.test/api/current", 15, {"cert_reqs": 0})]
-    assert sock.methods == ["auth.login_with_api_key", "app.query"]
+    assert sock.methods == ["auth.login_with_api_key", "docker.status", "app.query"]
     assert sock.closed
+
+
+def docker(status):
+    return {"result": {"status": status, "description": status}}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(truenas_discovery.time, "monotonic", lambda: now[0])
+    return now
+
+
+def discover_at(discovery, connect, docker_reply, apps):
+    connect({"result": True}, docker_reply, {"result": apps})
+    return discovery.discover()
+
+
+def test_a_booting_truenas_holds_deletes_until_it_settles(connect, clock):
+    discovery = TrueNASDiscovery()
+    booting = [
+        (docker("INITIALIZING"), []),
+        (DOCKER_UP, [app("sonarr", state="DEPLOYING"), app("radarr", state="STOPPED")]),
+        (DOCKER_UP, [app("sonarr"), app("radarr", state="STOPPED")]),
+    ]
+    for docker_reply, apps in booting:
+        with pytest.raises(RuntimeError, match="nothing is deleted this cycle"):
+            discover_at(discovery, connect, docker_reply, apps)
+        clock[0] += 60
+
+    clock[0] += 300
+    settled = discover_at(discovery, connect, DOCKER_UP, [app("sonarr"), app("radarr")])
+    assert [t.host for t in settled] == ["sonarr.example.test", "radarr.example.test"]
+
+
+def test_an_app_that_never_settles_stops_holding_after_four_windows(connect, clock):
+    discovery = TrueNASDiscovery()
+    stuck = [app("sonarr"), app("broken", state="DEPLOYING")]
+    with pytest.raises(RuntimeError):
+        discover_at(discovery, connect, DOCKER_UP, stuck)
+
+    clock[0] += 4 * 300
+    [target] = discover_at(discovery, connect, DOCKER_UP, stuck)
+    assert target.host == "sonarr.example.test"
+
+
+def test_a_skipped_app_that_is_deploying_does_not_hold(connect, clock):
+    apps = [app("sonarr"), app("glances", state="DEPLOYING")]
+
+    [target] = discover_at(TrueNASDiscovery(), connect, DOCKER_UP, apps)
+    assert target.host == "sonarr.example.test"
+
+
+def test_a_settled_truenas_with_a_stopped_app_drops_only_that_app(connect, clock):
+    apps = [app("sonarr"), app("radarr", state="STOPPED"), app("x", state="CRASHED")]
+
+    [target] = discover_at(TrueNASDiscovery(), connect, DOCKER_UP, apps)
+    assert target.host == "sonarr.example.test"
 
 
 def test_forward_host_and_tls_check_can_be_set(connect, monkeypatch):
     monkeypatch.setattr(truenas_discovery, "TRUENAS_FORWARD_HOST", "nas.home")
     monkeypatch.setattr(truenas_discovery, "TRUENAS_VERIFY_TLS", True)
-    _, urls = connect({"result": True}, {"result": [app("sonarr")]})
+    _, urls = connect({"result": True}, DOCKER_UP, {"result": [app("sonarr")]})
 
     [target] = TrueNASDiscovery().discover()
 
@@ -107,9 +168,18 @@ def test_forward_host_and_tls_check_can_be_set(connect, monkeypatch):
         [{"result": False}],
         [{"error": {"message": "invalid key"}}],
         [{"result": True}, {"error": {"message": "denied"}}],
-        [{"result": True}, {"result": None}],
+        [{"result": True}, DOCKER_UP, {"error": {"message": "denied"}}],
+        [{"result": True}, {"result": None}, {"result": []}],
+        [{"result": True}, DOCKER_UP, {"result": None}],
     ],
-    ids=["login-rejected", "login-error", "query-error", "query-not-a-list"],
+    ids=[
+        "login-rejected",
+        "login-error",
+        "status-error",
+        "query-error",
+        "status-not-a-dict",
+        "query-not-a-list",
+    ],
 )
 def test_a_failed_query_raises_instead_of_returning_no_apps(connect, replies):
     sock, _ = connect(*replies)

@@ -37,6 +37,7 @@ TRUENAS_VERIFY_TLS = os.environ.get("TRUENAS_VERIFY_TLS", "false").lower() == "t
 TRUENAS_SKIP_APPS = set(
     filter(None, os.environ.get("TRUENAS_SKIP_APPS", "glances").split(","))
 )
+TRUENAS_SETTLE_SECONDS = int(os.environ.get("TRUENAS_SETTLE_SECONDS", "300"))
 
 PIHOLE_URL = os.environ.get("PIHOLE_URL", "")
 PIHOLE_PASSWORD = os.environ.get("PIHOLE_PASSWORD", "")

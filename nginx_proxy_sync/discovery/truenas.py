@@ -3,6 +3,7 @@
 import json
 import logging
 import ssl
+import time
 from urllib.parse import urlparse
 
 from websocket import create_connection
@@ -13,6 +14,7 @@ from nginx_proxy_sync.config import (
     TRUENAS_API_KEY,
     TRUENAS_AUTH,
     TRUENAS_FORWARD_HOST,
+    TRUENAS_SETTLE_SECONDS,
     TRUENAS_SKIP_APPS,
     TRUENAS_URL,
     TRUENAS_VERIFY_TLS,
@@ -24,6 +26,10 @@ log = logging.getLogger("nginx-proxy-sync")
 
 
 class TrueNASDiscovery(DiscoverySource):
+    def __init__(self):
+        self._unsettled_since = None
+        self._last_unsettled = None
+
     def discover(self) -> list[ProxyTarget]:
         """Query TrueNAS and return proxy targets for running apps.
 
@@ -35,10 +41,14 @@ class TrueNASDiscovery(DiscoverySource):
 
         forward_host = TRUENAS_FORWARD_HOST or urlparse(TRUENAS_URL).hostname
 
+        docker_status, apps = self._rpc_apps()
+        apps = [app for app in apps if app.get("name", "") not in TRUENAS_SKIP_APPS]
+        self._hold_while_settling(docker_status, apps)
+
         results = []
-        for app in self._rpc_apps():
+        for app in apps:
             name = app.get("name", "")
-            if app.get("state") != "RUNNING" or name in TRUENAS_SKIP_APPS:
+            if app.get("state") != "RUNNING":
                 continue
 
             port = self._find_web_port(app)
@@ -58,9 +68,39 @@ class TrueNASDiscovery(DiscoverySource):
         log.info("Discovered %d TrueNAS app(s) from %s", len(results), TRUENAS_URL)
         return results
 
+    def _hold_while_settling(self, docker_status, apps):
+        """Raise while TrueNAS starts and for a settle window after, to keep its hosts.
+
+        A boot shows Docker down, an empty app list, then apps deploying one by one.
+        The hold is capped so one app that never turns healthy cannot block deletes.
+        """
+        now = time.monotonic()
+        deploying = [a["name"] for a in apps if a.get("state") == "DEPLOYING"]
+        if docker_status != "RUNNING" or deploying:
+            self._last_unsettled = now
+            if self._unsettled_since is None:
+                self._unsettled_since = now
+        if self._last_unsettled is None:
+            return
+        if now - self._last_unsettled >= TRUENAS_SETTLE_SECONDS:
+            self._unsettled_since = self._last_unsettled = None
+            return
+        if now - self._unsettled_since >= 4 * TRUENAS_SETTLE_SECONDS:
+            log.warning(
+                "TrueNAS still looks unsettled (Docker %s, deploying: %s); "
+                "syncing its apps as they are",
+                docker_status,
+                ", ".join(deploying) or "none",
+            )
+            return
+        raise RuntimeError(
+            f"TrueNAS is settling (Docker {docker_status}, deploying: "
+            f"{', '.join(deploying) or 'none'}), so nothing is deleted this cycle"
+        )
+
     @staticmethod
     def _rpc_apps():
-        """Log in with the API key, then return the result of app.query."""
+        """Log in with the API key, then return Docker's status and app.query."""
         url = urlparse(TRUENAS_URL)
         scheme = "wss" if url.scheme == "https" else "ws"
         # TrueNAS usually serves a self-signed certificate.
@@ -71,12 +111,17 @@ class TrueNASDiscovery(DiscoverySource):
         try:
             if _call(ws, 1, "auth.login_with_api_key", [TRUENAS_API_KEY]) is not True:
                 raise RuntimeError("TrueNAS API key login rejected")
-            apps = _call(ws, 2, "app.query", [])
+            docker = _call(ws, 2, "docker.status", [])
+            apps = _call(ws, 3, "app.query", [])
         finally:
             ws.close()
+        if not isinstance(docker, dict):
+            raise RuntimeError(
+                f"TrueNAS docker.status returned {type(docker).__name__}"
+            )
         if not isinstance(apps, list):
             raise RuntimeError(f"TrueNAS app.query returned {type(apps).__name__}")
-        return apps
+        return docker.get("status"), apps
 
     @staticmethod
     def _find_web_port(app):
