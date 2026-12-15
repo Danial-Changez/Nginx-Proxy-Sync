@@ -29,6 +29,7 @@ def test_valid_file_is_parsed_into_targets(tmp_path):
         "port": 443,
         "scheme": "https",
         "auth": "forward-auth",
+        "hsts": True,
     }
 
     assert load_static_hosts(write(tmp_path, [NAS, cam])) == [
@@ -39,6 +40,7 @@ def test_valid_file_is_parsed_into_targets(tmp_path):
             forward_host="192.0.2.20",
             scheme="https",
             auth="forward-auth",
+            hsts=True,
         ),
     ]
 
@@ -81,6 +83,7 @@ def invalid(content, match, id):
         invalid([{**NAS, "host": "nas example.com"}], "host", "host-with-space"),
         invalid([{**NAS, "forward_host": None}], "forward_host", "null-forward-host"),
         invalid([{**NAS, "auth": 1}], "auth", "auth-not-a-string"),
+        invalid([{**NAS, "hsts": "yes"}], "hsts", "hsts-not-a-boolean"),
         invalid([{**NAS, "host": "nas/x.example.com"}], "host", "host-with-slash"),
         invalid(
             [{**NAS, "host": "-nas.example.com"}], "host", "label-starts-with-dash"

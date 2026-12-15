@@ -43,10 +43,16 @@ class FakeNPM(NPMClient):
         return list(self.hosts)
 
     def create_host(
-        self, domain, forward_host, forward_port, scheme="http", advanced=MANAGED_MARKER
+        self,
+        domain,
+        forward_host,
+        forward_port,
+        scheme="http",
+        advanced=MANAGED_MARKER,
+        hsts=False,
     ):
         payload = self._base_payload(
-            domain, forward_host, forward_port, scheme, advanced
+            domain, forward_host, forward_port, scheme, advanced, hsts
         )
         self.hosts.append({"id": 100 + len(self.hosts), "enabled": True, **payload})
         self.writes.append(("create", domain, forward_host, forward_port, scheme))
@@ -59,9 +65,10 @@ class FakeNPM(NPMClient):
         forward_port,
         scheme="http",
         advanced=MANAGED_MARKER,
+        hsts=False,
     ):
         payload = self._base_payload(
-            domain, forward_host, forward_port, scheme, advanced
+            domain, forward_host, forward_port, scheme, advanced, hsts
         )
         self.hosts = [
             {**host, **payload} if host["id"] == host_id else host
@@ -594,3 +601,20 @@ def test_an_unusable_npm_domain_deletes_nothing(monkeypatch, npm_domain):
     SyncEngine(npm, [docker, truenas_with_apps(monkeypatch, "sonarr")]).sync()
 
     assert npm.writes == []
+
+
+def test_hsts_is_written_and_kept_in_step():
+    npm = FakeNPM([npm_host(1, "old.example.test")])
+    targets = [
+        ProxyTarget(host="new.example.test", port="80", forward_host="h", hsts=True),
+        ProxyTarget(
+            host="old.example.test", port="8080", forward_host="10.0.0.5", hsts=True
+        ),
+    ]
+
+    engine(npm, *targets).sync()
+
+    assert {h["domain_names"][0]: h["hsts_enabled"] for h in npm.hosts} == {
+        "old.example.test": True,
+        "new.example.test": True,
+    }

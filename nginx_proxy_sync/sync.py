@@ -125,7 +125,13 @@ class SyncEngine:
 
             if ex is None:
                 if not locked and self._write(
-                    "create", domain, self.npm.create_host, domain, *forward, advanced
+                    "create",
+                    domain,
+                    self.npm.create_host,
+                    domain,
+                    *forward,
+                    advanced,
+                    target.hsts,
                 ):
                     created += 1
                 continue
@@ -145,6 +151,7 @@ class SyncEngine:
                     domain,
                     *forward,
                     advanced,
+                    target.hsts,
                 )
             if locked and enabled:
                 self._write(
@@ -204,4 +211,5 @@ def _needs_update(existing, target: ProxyTarget, advanced):
         or str(existing.get("forward_port")) != str(target.port)
         or existing.get("forward_scheme") != target.scheme
         or (existing.get("advanced_config") or "").rstrip() != advanced
+        or bool(existing.get("hsts_enabled")) != target.hsts
     )

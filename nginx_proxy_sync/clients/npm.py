@@ -78,7 +78,7 @@ class NPMClient:
         resp.raise_for_status()
         return resp.json()
 
-    def _base_payload(self, domain, forward_host, forward_port, scheme, advanced):
+    def _base_payload(self, domain, forward_host, forward_port, scheme, advanced, hsts):
         return {
             "domain_names": [domain],
             "forward_host": forward_host,
@@ -94,15 +94,21 @@ class NPMClient:
             "advanced_config": advanced,
             "locations": [],
             "caching_enabled": False,
-            "hsts_enabled": False,
+            "hsts_enabled": hsts,
             "hsts_subdomains": False,
         }
 
     def create_host(
-        self, domain, forward_host, forward_port, scheme="http", advanced=MANAGED_MARKER
+        self,
+        domain,
+        forward_host,
+        forward_port,
+        scheme="http",
+        advanced=MANAGED_MARKER,
+        hsts=False,
     ):
         payload = self._base_payload(
-            domain, forward_host, forward_port, scheme, advanced
+            domain, forward_host, forward_port, scheme, advanced, hsts
         )
         resp = requests.post(
             f"{NPM_URL}/api/nginx/proxy-hosts",
@@ -128,9 +134,10 @@ class NPMClient:
         forward_port,
         scheme="http",
         advanced=MANAGED_MARKER,
+        hsts=False,
     ):
         payload = self._base_payload(
-            domain, forward_host, forward_port, scheme, advanced
+            domain, forward_host, forward_port, scheme, advanced, hsts
         )
         resp = requests.put(
             f"{NPM_URL}/api/nginx/proxy-hosts/{host_id}",

@@ -9,7 +9,7 @@ from nginx_proxy_sync.models import ProxyTarget, parse_host
 log = logging.getLogger("nginx-proxy-sync")
 
 REQUIRED = {"host", "forward_host", "port"}
-OPTIONAL = {"scheme", "auth"}
+OPTIONAL = {"scheme", "auth", "hsts"}
 
 
 def load_static_hosts(path) -> list[ProxyTarget]:
@@ -59,6 +59,9 @@ def _parse(index, entry) -> ProxyTarget:
     auth = entry.get("auth", "")
     if not isinstance(auth, str):
         raise invalid("auth must be a string")
+    hsts = entry.get("hsts", False)
+    if type(hsts) is not bool:
+        raise invalid("hsts must be true or false")
 
     return ProxyTarget(
         host=host,
@@ -66,4 +69,5 @@ def _parse(index, entry) -> ProxyTarget:
         forward_host=forward_host,
         scheme=scheme,
         auth=auth,
+        hsts=hsts,
     )

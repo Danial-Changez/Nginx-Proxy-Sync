@@ -16,6 +16,7 @@ class ProxyTarget:
     forward_host: str
     scheme: str = "http"
     auth: str = ""
+    hsts: bool = False
 
 
 def parse_host(name) -> str:
