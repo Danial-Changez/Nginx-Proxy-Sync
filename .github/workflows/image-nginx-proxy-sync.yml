@@ -99,3 +99,10 @@ jobs:
           got=$(docker buildx imagetools inspect "$TAGS" | awk '$1 == "Digest:" { print $2; exit }')
           echo "pushed $DIGEST, registry $got"
           test "$got" = "$DIGEST"
+      - name: Ping Healthchecks.io
+        env:
+          HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL_NGINX_PROXY_SYNC }}
+        run: |
+          if [ -n "$HEALTHCHECKS_URL" ]; then
+            curl -fsS -m 10 --retry 5 -o /dev/null "$HEALTHCHECKS_URL"
+          fi
