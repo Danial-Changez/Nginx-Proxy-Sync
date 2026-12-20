@@ -34,6 +34,7 @@ from nginx_proxy_sync.sync import SyncEngine
 log = logging.getLogger("nginx-proxy-sync")
 
 BACKUP_DIR = "/data"
+HEARTBEAT = "/tmp/heartbeat"
 BACKUP_KEEP = 10
 
 
@@ -86,12 +87,17 @@ def backup_and_purge(npm: NPMClient):
 
 
 def sync_loop(engine, sync_requested, interval):
-    """Sync now, then every `interval` seconds or 2 seconds after a request."""
+    """Sync now, then every `interval` seconds or 2 seconds after a request.
+
+    Each pass rewrites HEARTBEAT, whose age the container healthcheck reads.
+    """
     while True:
         try:
             engine.sync()
         except Exception as e:
             log.error("Sync error: %s", e)
+        with open(HEARTBEAT, "w"):
+            pass
         if sync_requested.wait(timeout=interval):
             time.sleep(2)
             sync_requested.clear()

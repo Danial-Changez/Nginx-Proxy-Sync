@@ -1,5 +1,6 @@
 """Entry-point helpers: backup pruning and the sync loop."""
 
+import os
 import threading
 from types import SimpleNamespace
 
@@ -50,6 +51,7 @@ def run_loop(monkeypatch, during_sync, during_debounce=lambda requested: None):
         during_debounce(requested)
 
     monkeypatch.setattr(entry.time, "sleep", sleep)
+    monkeypatch.setattr(entry, "HEARTBEAT", os.devnull)
     with pytest.raises(Stop):
         entry.sync_loop(SimpleNamespace(sync=sync), requested, 0)
     return calls
@@ -77,3 +79,19 @@ def test_an_event_during_a_sync_leads_to_exactly_one_more(monkeypatch):
     calls = run_loop(monkeypatch, event_in_sync_two)
 
     assert calls == ["sync", "sync", "debounce", "sync", "sync"]
+
+
+def test_a_failed_sync_still_writes_the_heartbeat(monkeypatch, tmp_path):
+    heartbeat = tmp_path / "heartbeat"
+    monkeypatch.setattr(entry, "HEARTBEAT", str(heartbeat))
+    syncs = []
+
+    def sync():
+        syncs.append(heartbeat.exists())
+        if len(syncs) > 1:
+            raise Stop
+        raise RuntimeError("NPM down")
+
+    with pytest.raises(Stop):
+        entry.sync_loop(SimpleNamespace(sync=sync), threading.Event(), 0)
+    assert syncs == [False, True]
